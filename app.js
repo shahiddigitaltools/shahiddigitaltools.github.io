@@ -22,7 +22,7 @@ function hexToRgb(hex){var m=/^#?([0-9a-f]{6})$/i.exec(hex||'');if(!m)return nul
 // mein ja hi na sakne wale invisible control characters hataye jate hain, printable text/digit kabhi nahi.
 function pdfCleanItems(items){
  return (items||[]).filter(function(it){return it&&it.str!==undefined&&it.str!==null&&''+it.str!=='';})
-  .map(function(it){return{str:(''+it.str).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,''),x:+it.x||0,y:+it.y||0,width:+it.width||0,height:+it.height||0,dir:it.dir||''};})
+  .map(function(it){return{str:pdfExcelCleanText(it.str),x:+it.x||0,y:+it.y||0,width:+it.width||0,height:+it.height||0,dir:it.dir||''};})
   .filter(function(it){return it.str!=='';})
   .sort(function(a,b){return (b.y-a.y)||(a.x-b.x);});
 }
@@ -169,8 +169,12 @@ function pdfPagesToTableRows(pages){
   for(var i=0;i<cols.length;i++){var c=cols[i];
    var overlap=Math.min(sg.end,c.maxEnd)-Math.max(sg.x,c.minX);
    if(Math.abs(sg.x-c.minX)<=10||Math.abs(sg.end-c.maxEnd)<=10||overlap>=Math.min(12,(sg.end-sg.x)*0.5)){found=c;break;}}
-  if(found){found.minX=Math.min(found.minX,sg.x);found.maxEnd=Math.max(found.maxEnd,sg.end);}
-  else cols.push({minX:sg.x,maxEnd:sg.end});
+  if(found){
+   // Column ki had mehdood rakho: ek lamba text (customer ka naam) column ko itna
+   // na phaila de ke paas wala column (Qty) usi mein mil jaye.
+   found.minX=Math.min(found.minX,Math.max(sg.x,found.anchorMin-15));
+   found.maxEnd=Math.max(found.maxEnd,Math.min(sg.end,found.anchorEnd+15));}
+  else cols.push({minX:sg.x,maxEnd:sg.end,anchorMin:sg.x,anchorEnd:sg.end});
  });
  cols.sort(function(a,b){return a.minX-b.minX;});
  function colIndex(sg){
@@ -200,7 +204,159 @@ function pdfPagesToTableRows(pages){
  return rows;
 }
 function pdfItemsToTableRows(items){return pdfPagesToTableRows([items]);}
-if(typeof module!=='undefined'&&module.exports){module.exports={countWords:countWords,textStats:textStats,genPassword:genPassword,calcAge:calcAge,calcBMI:calcBMI,pctOf:pctOf,pctChange:pctChange,convertUnit:convertUnit,convertCase:convertCase,dedupeLines:dedupeLines,formatJSON:formatJSON,calcEMI:calcEMI,randomInt:randomInt,hexToRgb:hexToRgb,pdfItemsToTableRows:pdfItemsToTableRows,pdfPagesToTableRows:pdfPagesToTableRows};}
+// Excel file khud banao (valid .xlsx / OOXML), kisi bahar ki library par depend na karo.
+// Pehle SheetJS writeFile se bani file kuch Excel/mobile apps mein open hi nahi hoti thi.
+// Har cell TEXT (inlineStr) hai: 00123, 1,234.56, date, 50%, =SUM sab bilkul waisay hi rehte hain.
+// Sirf woh invisible characters hat-te hain jo Excel file (XML) mein ja hi nahi sakte
+// (control chars, lone surrogates, U+FFFE/U+FFFF) — printable text/digit kabhi remove nahi hota.
+function pdfExcelCleanText(s){
+ s=''+(s===undefined||s===null?'':s);
+ var out='';
+ for(var i=0;i<s.length;i++){
+  var c=s.charCodeAt(i);
+  if(c===0x0D){out+='\n';if(s.charCodeAt(i+1)===0x0A)i++;continue;}
+  if(c===0x09||c===0x0A){out+=s[i];continue;}
+  if(c<0x20||c===0xFFFE||c===0xFFFF)continue;
+  if(c>=0xD800&&c<=0xDBFF){ // high surrogate: jodi ho to rakho, akela ho to hatao
+   var d=s.charCodeAt(i+1);
+   if(d>=0xDC00&&d<=0xDFFF){out+=s[i]+s[i+1];i++;}
+   continue;}
+  if(c>=0xDC00&&c<=0xDFFF)continue; // akela low surrogate
+  out+=s[i];
+ }
+ return out;
+}
+function pdfExcelXmlEsc(s){
+ return pdfExcelCleanText(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  .replace(/"/g,'&quot;');
+}
+function pdfExcelColName(n){ // 0 -> A, 25 -> Z, 26 -> AA
+ var name='';n=n+1;
+ while(n>0){var m=(n-1)%26;name=String.fromCharCode(65+m)+name;n=Math.floor((n-1)/26);}
+ return name;
+}
+var pdfExcelCrcTable=null;
+function pdfExcelCrc32(bytes){
+ if(!pdfExcelCrcTable){pdfExcelCrcTable=[];
+  for(var n=0;n<256;n++){var c=n;
+   for(var k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);
+   pdfExcelCrcTable[n]=c>>>0;}}
+ var crc=0xFFFFFFFF;
+ for(var i=0;i<bytes.length;i++)crc=pdfExcelCrcTable[(crc^bytes[i])&0xFF]^(crc>>>8);
+ return (crc^0xFFFFFFFF)>>>0;
+}
+// Bina compression ke ZIP (stored) — .xlsx ek ZIP hi hota hai, Excel/LibreOffice dono kholte hain.
+function pdfExcelZipStore(files){ // files: [{name, data:Uint8Array}]
+ var enc=new TextEncoder(),chunks=[],central=[],offset=0;
+ function u16(v){return [v&0xFF,(v>>>8)&0xFF];}
+ function u32(v){return [v&0xFF,(v>>>8)&0xFF,(v>>>16)&0xFF,(v>>>24)&0xFF];}
+ var dosDate=((2027-1980)<<9)|(1<<5)|1,dosTime=0;
+ files.forEach(function(f){
+  var nameBytes=enc.encode(f.name),crc=pdfExcelCrc32(f.data),size=f.data.length;
+  var local=[].concat(u32(0x04034B50),u16(20),u16(0x0800),u16(0),u16(dosTime),u16(dosDate),
+   u32(crc),u32(size),u32(size),u16(nameBytes.length),u16(0));
+  chunks.push(new Uint8Array(local),nameBytes,f.data);
+  var cen=[].concat(u32(0x02014B50),u16(20),u16(20),u16(0x0800),u16(0),u16(dosTime),u16(dosDate),
+   u32(crc),u32(size),u32(size),u16(nameBytes.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset));
+  central.push(new Uint8Array(cen),nameBytes);
+  offset+=local.length+nameBytes.length+size;
+ });
+ var centralSize=central.reduce(function(m,c){return m+c.length;},0);
+ var end=new Uint8Array([].concat(u32(0x06054B50),u16(0),u16(0),u16(files.length),
+  u16(files.length),u32(centralSize),u32(offset),u16(0)));
+ var all=chunks.concat(central,[end]);
+ var total=all.reduce(function(m,c){return m+c.length;},0),out=new Uint8Array(total),pos=0;
+ all.forEach(function(c){out.set(c,pos);pos+=c.length;});
+ return out;
+}
+// Rows (array of arrays) -> valid .xlsx bytes, EK hi sheet: Sheet1.
+function buildPdfExcelXlsx(rowsIn){
+ var MAXROWS=1048576,MAXCOLS=16384,MAXCELL=32767;
+ var rows=(rowsIn&&rowsIn.length?rowsIn:[['(no text found)']]).map(function(r){
+  return (r||[]).map(function(c){return pdfExcelCleanText(c);});});
+ // Excel ki had se zyada column hon to baqi text akhri column mein jod do (remove kuch nahi).
+ rows=rows.map(function(r){
+  if(r.length<=MAXCOLS)return r;
+  var head=r.slice(0,MAXCOLS-1);head.push(r.slice(MAXCOLS-1).join(' '));return head;});
+ // Lamba cell agli row ke usi column mein continue karo taake akhir ka text cut na ho.
+ var split=[];
+ rows.forEach(function(r){
+  var extra=[];
+  var row=r.map(function(cell,ci){
+   while(cell.length>MAXCELL){var cont=[];for(var j=0;j<r.length;j++)cont.push('');
+    cont[ci]=cell.slice(MAXCELL,MAXCELL*2);extra.push(cont);cell=cell.slice(0,MAXCELL);}
+   return cell;});
+  split.push(row);extra.forEach(function(x){split.push(x);});});
+ rows=split;
+ if(rows.length>MAXROWS){ // had se zyada rows: baqi text akhri row mein jod do
+  var tail=rows.slice(MAXROWS-1),last=tail[0].slice();
+  tail.slice(1).forEach(function(r){r.forEach(function(c,ci){
+   if(c)last[ci]=last[ci]?(last[ci]+'\n'+c):c;});});
+  rows=rows.slice(0,MAXROWS-1);rows.push(last);}
+ var totalCols=rows.reduce(function(m,r){return Math.max(m,r.length);},1);
+ var widths=[];
+ for(var ci=0;ci<totalCols;ci++){
+  var widest=10;
+  rows.forEach(function(r){widest=Math.max(widest,Math.min(58,(r[ci]||'').length));});
+  widths.push(Math.min(60,widest+2));}
+ var colsXml='<cols>'+widths.map(function(w,i){
+  return '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>';}).join('')+'</cols>';
+ var rowsXml=rows.map(function(r,ri){
+  var cells='';
+  r.forEach(function(cell,ci){
+   if(cell==='')return; // khali cell likhne ki zaroorat nahi, jagah phir bhi wahi rehti hai
+   cells+='<c r="'+pdfExcelColName(ci)+(ri+1)+'" t="inlineStr" s="1"><is><t xml:space="preserve">'
+    +pdfExcelXmlEsc(cell)+'</t></is></c>';});
+  return '<row r="'+(ri+1)+'">'+cells+'</row>';}).join('');
+ var sheetXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  +'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+  +'<dimension ref="A1:'+pdfExcelColName(totalCols-1)+rows.length+'"/>'
+  +'<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
+  +'<sheetFormatPr defaultRowHeight="15"/>'+colsXml
+  +'<sheetData>'+rowsXml+'</sheetData></worksheet>';
+ var workbookXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  +'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+  +'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+  +'<workbookPr/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="12000" windowHeight="8000"/></bookViews>'
+  +'<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>';
+ var contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  +'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+  +'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+  +'<Default Extension="xml" ContentType="application/xml"/>'
+  +'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+  +'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+  +'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+  +'</Types>';
+ var rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  +'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  +'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+  +'</Relationships>';
+ var wbRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  +'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  +'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+  +'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+  +'</Relationships>';
+ var stylesXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  +'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+  +'<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
+  +'<fills count="2"><fill><patternFill patternType="none"/></fill>'
+  +'<fill><patternFill patternType="gray125"/></fill></fills>'
+  +'<borders count="1"><border/></borders>'
+  +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+  +'<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+  +'<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+  +'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+ var enc=new TextEncoder();
+ return pdfExcelZipStore([
+  {name:'[Content_Types].xml',data:enc.encode(contentTypes)},
+  {name:'_rels/.rels',data:enc.encode(rels)},
+  {name:'xl/workbook.xml',data:enc.encode(workbookXml)},
+  {name:'xl/_rels/workbook.xml.rels',data:enc.encode(wbRels)},
+  {name:'xl/worksheets/sheet1.xml',data:enc.encode(sheetXml)},
+  {name:'xl/styles.xml',data:enc.encode(stylesXml)}
+ ]);
+}
+if(typeof module!=='undefined'&&module.exports){module.exports={countWords:countWords,textStats:textStats,genPassword:genPassword,calcAge:calcAge,calcBMI:calcBMI,pctOf:pctOf,pctChange:pctChange,convertUnit:convertUnit,convertCase:convertCase,dedupeLines:dedupeLines,formatJSON:formatJSON,calcEMI:calcEMI,randomInt:randomInt,hexToRgb:hexToRgb,pdfItemsToTableRows:pdfItemsToTableRows,pdfPagesToTableRows:pdfPagesToTableRows,buildPdfExcelXlsx:buildPdfExcelXlsx,pdfExcelCleanText:pdfExcelCleanText};}
 
 if(typeof document!=='undefined'){
 var $=function(id){return document.getElementById(id);};
@@ -740,23 +896,25 @@ async function oPdfTextPages(file){var pdf=await pdfjsLib.getDocument({data:awai
 if(O('oPxBtn'))O('oPxBtn').onclick=async function(){var f=O('oPxFile').files[0];
  if(!f){O('oPxOut').textContent='Choose a PDF file first.';return;}
  if(!oPdfJsReady('oPxOut'))return;
- if(typeof XLSX==='undefined'){O('oPxOut').textContent='Spreadsheet library could not load.';return;}
  O('oPxOut').textContent='Reading PDF...';
- try{var pages=await oPdfTextPages(f),wb=XLSX.utils.book_new();
+ try{var pages=await oPdfTextPages(f);
   // Sab pages ek hi table mein — ek sheet, alag alag columns.
   var aoa=pdfPagesToTableRows(pages);
+  if(!aoa.length)aoa=[['(no text found in this PDF)']];
   var totalRows=aoa.length,totalCols=aoa.reduce(function(m,r){return Math.max(m,r.length);},0);
-  var ws=XLSX.utils.aoa_to_sheet(aoa.length?aoa:[['(no text found)']]);
-  // Har cell lazmi TEXT rakho: warna Excel 00123 ko 123, date ko date, 50% ko 0.5 aur
-  // = se shuru hone wali line ko formula bana kar asal digits badal/remove kar sakta hai.
-  Object.keys(ws).forEach(function(k){if(k.charAt(0)!=='!'){ws[k].t='s';ws[k].z='@';}});
-  ws['!cols']=[];for(var ci=0;ci<totalCols;ci++){
-   var widest=aoa.reduce(function(m,r){return Math.max(m,(r[ci]||'').length);},10);
-   ws['!cols'].push({wch:Math.min(60,widest+2)});}
-  XLSX.utils.book_append_sheet(wb,ws,'Sheet1');
-  XLSX.writeFile(wb,'pdf-to-excel.xlsx');
-  O('oPxOut').textContent='Done! Excel file downloaded. The whole PDF is in one sheet only (Sheet1) with separate columns like the PDF table — '+totalRows+' row(s), '+totalCols+' column(s). No separate sheets were made, and no text or digit was removed: numbers, dates, % and symbols are kept exactly as text.';
- }catch(e){O('oPxOut').textContent='Could not convert this PDF. Scanned image PDFs have no text to extract.';}};
+  // Valid .xlsx khud banao, har cell TEXT: 00123, date, 50% aur = wali line
+  // Excel formula/number ban kar asal digits nahi badalti.
+  var bytes=buildPdfExcelXlsx(aoa);
+  var blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  if(window.__oPxUrl)URL.revokeObjectURL(window.__oPxUrl);
+  var url=URL.createObjectURL(blob);window.__oPxUrl=url;
+  var a=document.createElement('a');a.href=url;a.download='pdf-to-excel.xlsx';
+  document.body.appendChild(a);a.click();a.remove();
+  // Dobara download ka link bhi rakho: mobile par auto-download miss ho jaye to yahin se mile.
+  O('oPxOut').innerHTML='Done! Excel file downloaded. The whole PDF is in one sheet only (Sheet1) with separate columns like the PDF table — '
+   +totalRows+' row(s), '+totalCols+' column(s). No separate sheets were made, and no text or digit was removed: numbers, dates, % and symbols are kept exactly as text.'
+   +'<br><a href="'+url+'" download="pdf-to-excel.xlsx"><b>Download Excel file again</b></a>';
+ }catch(e){O('oPxOut').textContent='Could not convert this PDF ('+(e&&e.message?e.message:e)+'). Scanned image PDFs have no text to extract.';}};
 // Excel to PDF (first sheet, text table)
 if(O('oXpBtn'))O('oXpBtn').onclick=async function(){var f=O('oXpFile').files[0];
  if(!f){O('oXpOut').textContent='Choose an Excel or CSV file first.';return;}
