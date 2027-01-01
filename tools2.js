@@ -467,7 +467,192 @@ var UTILTOOLS={
  unit.onchange=draw;btn('Show Ruler',draw);draw();}
 };
 
-var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
+
+/* ---------- Tracking List Maker ---------- */
+var TRACKINGTOOL={
+'tracking-list-maker':function(){
+ var file=field('Excel / CSV sheet (.xlsx, .xls, .csv)',fileIn('.xlsx,.xls,.csv'));
+ var sheetSel=field('Sheet (if your file has more than one sheet)',sel([['','— choose a file first —']]));
+ var paste=field('Or paste sheet data here (copy from Excel and paste)',area('','Tracking No\tDate\tCustomer\tQty\tStatus\n0012345678\t01/01/2027\tAli Raza\t2\tDelivered'));
+ paste.rows=6;
+ var state={rows:[],headers:[],headerRow:-1,data:[],map:{},wb:null,source:''};
+ var FIELDS=[['tracking','Tracking No'],['date','Date'],['customer','Customer'],['qty','Qty'],['status','Status'],['phone','Phone'],['city','City'],['product','Product / Item'],['amount','Amount / COD'],['notes','Notes']];
+ var SYN={tracking:['tracking no','tracking number','tracking','track id','awb','consignment no','consignment','cn no','courier no','parcel no','shipment id','shipment','order id','order no','order number','invoice no','invoice number','reference','ref no','num','number','id'],
+ date:['dispatch date','booking date','order date','ship date','shipped date','delivery date','date'],
+ customer:['customer name','customer','client name','client','receiver name','receiver','consignee','party name','party','name'],
+ qty:['qty','quantity','pieces','pcs','units','items','no of pieces'],
+ status:['delivery status','order status','shipment status','status','state'],
+ phone:['phone','mobile','contact','cell'],
+ city:['city','destination','area','address city'],
+ product:['product','item','description','goods','parcel detail'],
+ amount:['cod amount','amount','total','cod','price','value'],
+ notes:['remarks','remark','notes','note','address']};
+ var mapBox=el('div');mapBox.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0';
+ app.appendChild(mapBox);
+ var mapSels={};
+ FIELDS.forEach(function(f){var w=el('div');var l=el('label',null,f[1]+' column');l.style.cssText='display:block;font-weight:700;margin-bottom:6px;color:#0b1f3a;font-size:14px';
+  var s=sel([['-1','— none —']]);s.style.width='100%';s.onchange=function(){state.map[f[0]]=+s.value;render();};
+  w.appendChild(l);w.appendChild(s);mapBox.appendChild(w);mapSels[f[0]]=s;});
+ var search=field('Search tracking list (number, customer, city…)',inp('text','','Type to search…'));
+ var statusFilter=field('Filter by status',sel([['','All statuses']]));
+ var sortSel=field('Sort list by',sel([['orig','Sheet order'],['date-desc','Date — newest first'],['date-asc','Date — oldest first'],['tracking','Tracking No A–Z'],['customer','Customer A–Z']]));
+ search.oninput=render;statusFilter.onchange=render;sortSel.onchange=render;
+ function norm(s){return (''+(s==null?'':s)).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
+ function cellStr(v){if(v==null)return '';if(v instanceof Date)return v.toISOString().slice(0,10);return (''+v).trim();}
+ function cleanRows(rows){return rows.map(function(r){return (r||[]).map(cellStr);}).filter(function(r){return r.some(function(c){return c!=='';});});}
+ function parseDelimited(text){
+  var lines=text.replace(/\r\n?/g,'\n').split('\n').filter(function(l){return l.trim()!=='';});
+  if(!lines.length)return [];
+  var delim='\t';var counts={'\t':0,',':0,';':0,'|':0};
+  lines.slice(0,5).forEach(function(l){Object.keys(counts).forEach(function(d){counts[d]+=l.split(d).length-1;});});
+  Object.keys(counts).forEach(function(d){if(counts[d]>counts[delim])delim=d;});
+  return lines.map(function(l){
+   if(delim!==',')return l.split(delim).map(function(c){return c.trim();});
+   var out=[],cur='',q=false;
+   for(var i=0;i<l.length;i++){var c=l[i];
+    if(q){if(c==='"'){if(l[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;}
+    else if(c==='"')q=true;else if(c===','){out.push(cur.trim());cur='';}else cur+=c;}
+   out.push(cur.trim());return out;});
+ }
+ function headerScore(row){
+  var score=0,used={};
+  FIELDS.forEach(function(f){var best=0;
+   row.forEach(function(c,i){var n=norm(c);if(!n||used[i])return;
+    SYN[f[0]].forEach(function(s){if(n===s)best=Math.max(best,3);else if(n.indexOf(s)>=0||s.indexOf(n)>=0)best=Math.max(best,2);});});
+   if(best)score+=best;});
+  return score;
+ }
+ function autoMap(headers,data){
+  var pairs=[];
+  FIELDS.forEach(function(f,fi){headers.forEach(function(h,i){var n=norm(h),sc=0;
+   SYN[f[0]].forEach(function(s){if(n===s)sc=Math.max(sc,100-fi);else if(n&&n.indexOf(s)>=0)sc=Math.max(sc,80-fi);else if(n&&s.indexOf(n)>=0&&n.length>2)sc=Math.max(sc,60-fi);});
+   if(sc)pairs.push([sc,f[0],i]);});});
+  pairs.sort(function(a,b){return b[0]-a[0];});
+  var map={},usedCol={},usedField={};
+  pairs.forEach(function(p){if(!usedField[p[1]]&&!usedCol[p[2]]){map[p[1]]=p[2];usedField[p[1]]=1;usedCol[p[2]]=1;}});
+  if(map.tracking==null&&data.length){
+   var best=-1,bestScore=0;
+   headers.forEach(function(h,i){if(usedCol[i])return;var sc=0;
+    data.slice(0,50).forEach(function(r){var v=r[i]||'';if(/^[A-Za-z0-9][A-Za-z0-9-]{5,}$/.test(v)&&/\d/.test(v))sc++;});
+    if(sc>bestScore){bestScore=sc;best=i;}});
+   if(best>=0)map.tracking=best;
+  }
+  FIELDS.forEach(function(f){if(map[f[0]]==null)map[f[0]]=-1;});
+  return map;
+ }
+ function setData(rows,source){
+  rows=cleanRows(rows);
+  if(rows.length<1){out('No data found. Choose an Excel/CSV sheet or paste your sheet data.');return;}
+  var bestRow=-1,bestScore=0;
+  rows.slice(0,10).forEach(function(r,i){var sc=headerScore(r);if(sc>bestScore){bestScore=sc;bestRow=i;}});
+  var width=Math.max.apply(null,rows.map(function(r){return r.length;}));
+  if(bestScore>=4){state.headerRow=bestRow;state.headers=rows[bestRow].slice();state.data=rows.slice(bestRow+1);}
+  else{state.headerRow=-1;state.headers=[];state.data=rows;}
+  while(state.headers.length<width)state.headers.push('Column '+(state.headers.length+1));
+  state.headers=state.headers.map(function(h,i){return h||('Column '+(i+1));});
+  state.rows=rows;state.source=source||'';
+  state.map=autoMap(state.headers,state.data);
+  FIELDS.forEach(function(f){var s=mapSels[f[0]];s.innerHTML='';
+   var none=el('option',{value:'-1'},'— none —');s.appendChild(none);
+   state.headers.forEach(function(h,i){s.appendChild(el('option',{value:i},h));});
+   s.value=''+state.map[f[0]];});
+  var statuses={};
+  if(state.map.status>=0)state.data.forEach(function(r){var v=r[state.map.status];if(v)statuses[v]=1;});
+  statusFilter.innerHTML='';statusFilter.appendChild(el('option',{value:''},'All statuses'));
+  Object.keys(statuses).sort().forEach(function(v){statusFilter.appendChild(el('option',{value:v},v));});
+  render();
+ }
+ function listRows(){
+  if(!state.data.length)return [];
+  var q=norm(search.value),sf=statusFilter.value;
+  var rows=state.data.map(function(r,idx){
+   var o={_i:idx};FIELDS.forEach(function(f){o[f[0]]=state.map[f[0]]>=0?(r[state.map[f[0]]]||''):'';});
+   o._all=r.join(' ');return o;
+  }).filter(function(o){
+   if(!FIELDS.some(function(f){return o[f[0]]!=='';}))return false;
+   if(sf&&o.status!==sf)return false;
+   if(q&&norm(o._all).indexOf(q)<0)return false;
+   return true;});
+  if(sortSel.value==='tracking')rows.sort(function(a,b){return a.tracking.localeCompare(b.tracking,undefined,{numeric:true});});
+  else if(sortSel.value==='customer')rows.sort(function(a,b){return a.customer.localeCompare(b.customer);});
+  else if(sortSel.value.indexOf('date')===0){var dir=sortSel.value==='date-desc'?-1:1;
+   rows.sort(function(a,b){var da=Date.parse(a.date),db=Date.parse(b.date);
+    if(isNaN(da)&&isNaN(db))return a.date.localeCompare(b.date)*dir;
+    if(isNaN(da))return 1;if(isNaN(db))return -1;return (da-db)*dir;});}
+  return rows;
+ }
+ function activeFields(){return FIELDS.filter(function(f){return state.map[f[0]]>=0;});}
+ function render(){
+  if(!state.data.length)return;
+  var rows=listRows(),fields=activeFields();
+  if(!fields.length){out('Choose at least one column above — for example Tracking No.');return;}
+  var totalQty=rows.reduce(function(a,r){var n=parseFloat((''+r.qty).replace(/[^0-9.\-]/g,''));return a+(isNaN(n)?0:n);},0);
+  var statusCount={};rows.forEach(function(r){if(r.status)statusCount[r.status]=(statusCount[r.status]||0)+1;});
+  var summary='<b>Tracking list ready: '+rows.length+' record(s)</b>'+(state.source?' from '+esc(state.source):'')+
+   (state.map.qty>=0?' &nbsp;|&nbsp; Total Qty: <b>'+fmt(totalQty)+'</b>':'')+
+   (Object.keys(statusCount).length?'<br>'+Object.keys(statusCount).sort().map(function(k){return esc(k)+': <b>'+statusCount[k]+'</b>';}).join(' &nbsp;•&nbsp; '):'')+
+   '<br><span style="font-size:14px;color:#475569">Search, status filter and sort apply to the download and print too. Check the column choices above if anything looks wrong.</span>';
+  var html=summary+'<div style="overflow-x:auto;margin-top:14px"><table style="background:#fff;font-size:15px"><thead><tr><th style="background:#0b1f3a;color:#fff;padding:10px;text-align:left">#</th>'+
+   fields.map(function(f){return '<th style="background:#0b1f3a;color:#fff;padding:10px;text-align:left;white-space:nowrap">'+esc(f[1])+'</th>';}).join('')+'</tr></thead><tbody>'+
+   rows.map(function(r,i){return '<tr'+(i%2?' style="background:#fff7ed"':'')+'><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+(i+1)+'</td>'+
+    fields.map(function(f){return '<td style="padding:9px 10px;border-bottom:1px solid #e2e8f0;'+(f[0]==='tracking'?'font-weight:700;white-space:nowrap':'')+'">'+esc(r[f[0]])+'</td>';}).join('')+'</tr>';}).join('')+
+   '</tbody></table></div>';
+  if(!rows.length)html=summary+'<p>No records match your search / filter.</p>';
+  outHTML(html);
+ }
+ function aoa(){var fields=activeFields(),rows=listRows();
+  return [fields.map(function(f){return f[1];})].concat(rows.map(function(r){return fields.map(function(f){return r[f[0]];});}));}
+ btn('Make Tracking List',async function(){
+  if(file.files[0]){
+   var f=file.files[0];
+   if(/\.csv$/i.test(f.name)&&typeof XLSX==='undefined'){setData(parseDelimited(await f.text()),f.name);return;}
+   if(typeof XLSX==='undefined')return out('Spreadsheet library could not load. Check internet and refresh, or paste your sheet data instead.');
+   state.wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});
+   sheetSel.innerHTML='';
+   state.wb.SheetNames.forEach(function(n){sheetSel.appendChild(el('option',{value:n},n));});
+   loadSheet();
+  }else if(paste.value.trim()){setData(parseDelimited(paste.value),'pasted data');}
+  else out('Choose an Excel/CSV sheet first, or paste your sheet data in the box.');
+ });
+ function loadSheet(){
+  if(!state.wb)return;
+  var ws=state.wb.Sheets[sheetSel.value||state.wb.SheetNames[0]];
+  var rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false});
+  setData(rows,(file.files[0]?file.files[0].name:'sheet')+' — '+(sheetSel.value||state.wb.SheetNames[0]));
+ }
+ sheetSel.onchange=loadSheet;
+ btn('Load Sample Sheet',function(){
+  paste.value='Tracking No\tDate\tCustomer\tQty\tStatus\tCity\n0012345678\t01/01/2027\tAli Raza\t2\tDelivered\tLahore\n0012345679\t01/01/2027\tSara Khan\t1\tIn Transit\tKarachi\n0012345680\t02/01/2027\tUsman Tariq\t5\tPending\tFaisalabad';
+  file.value='';setData(parseDelimited(paste.value),'sample sheet');
+ },true);
+ btn('Download Excel',function(){
+  var data=aoa();if(data.length<2)return out('Make your tracking list first.');
+  if(typeof XLSX==='undefined')return out('Spreadsheet library could not load. Check internet and refresh.');
+  var ws=XLSX.utils.aoa_to_sheet(data);
+  var fields=activeFields();
+  fields.forEach(function(f,ci){if(f[0]==='tracking')for(var r=1;r<data.length;r++){var c=ws[XLSX.utils.encode_cell({r:r,c:ci})];if(c){c.t='s';c.z='@';}}});
+  ws['!cols']=fields.map(function(f){return {wch:f[0]==='tracking'?20:f[0]==='customer'?24:16};});
+  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Tracking List');
+  XLSX.writeFile(wb,'tracking-list.xlsx');out('Excel downloaded: tracking-list.xlsx ('+(data.length-1)+' records, one sheet).');
+ });
+ btn('Download CSV',function(){
+  var data=aoa();if(data.length<2)return out('Make your tracking list first.');
+  var csv=data.map(function(r){return r.map(function(c){return '"'+(''+c).replace(/"/g,'""')+'"';}).join(',');}).join('\n');
+  dlText('tracking-list.csv','\ufeff'+csv,'text/csv;charset=utf-8');out('CSV downloaded: tracking-list.csv ('+(data.length-1)+' records).');
+ },true);
+ btn('Print Tracking List',function(){
+  var data=aoa();if(data.length<2)return out('Make your tracking list first.');
+  var html='<h1>Tracking List</h1><p>Date: '+new Date().toLocaleDateString()+' &nbsp;|&nbsp; Records: '+(data.length-1)+'</p><table><tr>'+
+   data[0].map(function(h){return '<th>'+esc(h)+'</th>';}).join('')+'</tr>'+
+   data.slice(1).map(function(r){return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>';}).join('')+'</tr>';}).join('')+'</table>';
+  printDoc('Tracking List',html);
+ },true);
+ copyBtn(function(){var data=aoa();return data.length<2?'':data.map(function(r){return r.join('\t');}).join('\n');});
+ out('Upload your Excel/CSV sheet or paste data from Excel, then press Make Tracking List. Tracking number, date, customer, qty and status columns are found automatically.');
+}
+};
+
+var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
 if(ALL[slug]){ALL[slug]();finish();}
 else{out('Tool loading…');finish();}
 })();
