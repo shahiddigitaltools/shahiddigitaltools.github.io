@@ -71,9 +71,10 @@ function pdfLineToSegments(line,boundaries){
  var segments=[],cur=null,prev=null;
  function startSeg(text,it,segX,segEnd){cur={text:text,x:(segX===undefined?it.x:segX),
   end:(segEnd===undefined?it.x+(it.width||text.length*(it.height||10)*0.5):segEnd)};segments.push(cur);}
+ var spaceBefore=false;
  parts.forEach(function(it){
   var raw=it.str;
-  if(!raw.trim()){prev=it;return;}
+  if(!raw.trim()){spaceBefore=true;return;} // space item ki width poora column gap hoti hai; prev bana to gap zero ho jata hai aur Num Qty chipak jate hain
   // Ek hi item ke andar 2+ spaces/tabs = column separator; har hisse ki x jagah
   // item ki width mein us ke character position ke hisab se andaza lagao.
   var trimmed=raw.trim(),pieces=[],mm,re=/[^\s]+(?: [^\s]+)*/g;
@@ -84,8 +85,8 @@ function pdfLineToSegments(line,boundaries){
    pieces.push({text:mm[0],x:it.x+frac*itemW,end:it.x+(frac+wfrac)*itemW});}
   pieces.forEach(function(pc,pi){
    var piece=pc.text;
-   if(!cur){startSeg(piece,it,pc.x,pc.end);prev=it;return;}
-   if(pi>0){startSeg(piece,it,pc.x,pc.end);prev=it;return;} // ek hi item ke andar 2+ spaces = naya column
+   if(!cur){startSeg(piece,it,pc.x,pc.end);prev=it;spaceBefore=false;return;}
+   if(pi>0){startSeg(piece,it,pc.x,pc.end);prev=it;spaceBefore=false;return;} // ek hi item ke andar 2+ spaces = naya column
    var gap=null;
    if(prev){var prevW=prev.width||prev.str.trim().length*(prev.height||10)*0.5;
     gap=rtl?(prev.x-(it.x+(it.width||0))):(it.x-(prev.x+prevW));}
@@ -100,11 +101,11 @@ function pdfLineToSegments(line,boundaries){
    var numCol=gap!==null&&gap>=1.5&&/[\d]$/.test(cur.text)&&/^[\d]/.test(piece);
    if((bigGap||crosses||numCol)&&!glued){startSeg(piece,it,pc.x,pc.end);}
    else{
-    var explicitSpace=/^\s/.test(raw)||(prev&&/\s$/.test(prev.str));
+    var explicitSpace=spaceBefore||/^\s/.test(raw)||(prev&&/\s$/.test(prev.str));
     cur.text+=((!glued&&!close&&(explicitSpace||gap===null||gap>0))?' ':'')+piece;
     cur.x=Math.min(cur.x,pc.x);cur.end=Math.max(cur.end,pc.end);
    }
-   prev=it;
+   prev=it;spaceBefore=false;
   });
  });
  return{segments:segments,rtl:rtl};
@@ -129,7 +130,7 @@ function pdfSplitGluedSegments(allLines){
     matched++;if(c.invalid)invalidMatched++;
     var p=t.slice(0,L);counts[p]=(counts[p]||0)+1;}});
   Object.keys(counts).forEach(function(p){
-   if(counts[p]>=3&&invalidMatched>=2&&counts[p]>=matched*0.6&&(!best||counts[p]>best.count))
+   if(counts[p]>=3&&(invalidMatched>=2||counts[p]>=matched*0.8)&&counts[p]>=matched*0.6&&(!best||counts[p]>best.count))
     best={L:L,prefix:p,count:counts[p]};});
  }
  if(!best)return;
@@ -137,7 +138,7 @@ function pdfSplitGluedSegments(allLines){
  cand.forEach(function(c){var t=c.seg.text;
   if(t.slice(0,best.L)!==best.prefix||!/^\d{1,3}(,\d{3})*\.\d{2}$/.test(t.slice(best.L)))return;
   var idx=c.line.segments.indexOf(c.seg),w=c.seg.end-c.seg.x,cut=c.seg.x+w*best.L/t.length;
-  ranges.push({x:c.seg.x,end:c.seg.end});
+  ranges.push({x:c.seg.x,end:c.seg.end,cut:cut});
   c.line.segments.splice(idx,1,
    {text:t.slice(0,best.L),x:c.seg.x,end:cut},
    {text:t.slice(best.L),x:cut,end:c.seg.end});});
@@ -146,6 +147,9 @@ function pdfSplitGluedSegments(allLines){
   var m=sg.text.match(/^([A-Z][a-z]+)([A-Z][a-z]+)$/);
   if(m&&ranges.some(function(r){return sg.x<r.end&&sg.end>r.x;})){
    var w=sg.end-sg.x,cut=sg.x+w*m[1].length/sg.text.length;
+   var cuts=ranges.map(function(r){return r.cut;}).sort(function(a,b){return a-b;});
+   var med=cuts[Math.floor(cuts.length/2)];
+   if(med>sg.x+4&&med<sg.end-4)cut=med; // header ka cut data column wali jagah par
    l.segments.splice(i,1,{text:m[1],x:sg.x,end:cut},{text:m[2],x:cut,end:sg.end});i++;}}});
 }
 // Sab pages ki lines ko ek hi table (rows x columns) mein badlo.
@@ -168,7 +172,7 @@ function pdfPagesToTableRows(pages){
   var found=null;
   for(var i=0;i<cols.length;i++){var c=cols[i];
    var overlap=Math.min(sg.end,c.maxEnd)-Math.max(sg.x,c.minX);
-   if(Math.abs(sg.x-c.minX)<=10||Math.abs(sg.end-c.maxEnd)<=10||overlap>=Math.min(12,(sg.end-sg.x)*0.5)){found=c;break;}}
+   if(Math.abs(sg.x-c.minX)<=10||(Math.abs(sg.end-c.maxEnd)<=10&&sg.x<c.maxEnd-2)||overlap>=Math.min(12,(sg.end-sg.x)*0.5)){found=c;break;}}
   if(found){
    // Column ki had mehdood rakho: ek lamba text (customer ka naam) column ko itna
    // na phaila de ke paas wala column (Qty) usi mein mil jaye.
@@ -478,7 +482,7 @@ if($2('resBtn'))$2('resBtn').onclick=function(){var esc=function(s){return (s||'
 // Merge PDF (pdf-lib from CDN, files stay in browser)
 if($2('pdfBtn'))$2('pdfBtn').onclick=function(){var files=$2('pdfFiles').files;if(files.length<2){$2('pdfOut').textContent='Choose 2 or more PDF files first.';return;}if(typeof PDFLib==='undefined'){$2('pdfOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfOut').textContent='Merging...';(async function(){try{var merged=await PDFLib.PDFDocument.create();for(var i=0;i<files.length;i++){var bytes=await files[i].arrayBuffer();var doc=await PDFLib.PDFDocument.load(bytes);var pages=await merged.copyPages(doc,doc.getPageIndices());pages.forEach(function(p){merged.addPage(p);});}var out=await merged.save();var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'application/pdf'}));a.download='merged.pdf';a.click();$2('pdfOut').textContent='Done! '+files.length+' PDFs merged and downloaded.';}catch(e){$2('pdfOut').textContent='Could not merge. Make sure files are valid PDFs.';}})();};
 // PDF to text (pdf.js from CDN, honest: text only, layout not kept)
-if($2('pdfTxtBtn'))$2('pdfTxtBtn').onclick=function(){var f=$2('pdfTxtFile').files[0];if(!f){$2('pdfTxtOut').textContent='Choose a PDF file first.';return;}if(typeof pdfjsLib==='undefined'){$2('pdfTxtOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfTxtOut').textContent='Reading PDF...';f.arrayBuffer().then(function(buf){return pdfjsLib.getDocument({data:buf}).promise;}).then(async function(pdf){var text='';for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i);var tc=await page.getTextContent();var items=tc.items.filter(function(it){return typeof it.str==='string';}).map(function(it){return{str:it.str,x:it.transform[4],y:it.transform[5],width:it.width||0,height:it.height||Math.abs(it.transform[3])||0,dir:it.dir||''};});var rows=pdfPagesToTableRows([items]);text+=rows.map(function(r){return r.join('\t');}).join('\n')+'\n\n';}$2('pdfTxtArea').value=text;$2('pdfTxtOut').textContent='Text extracted from '+pdf.numPages+' page(s). Copy or download below.';}).catch(function(){$2('pdfTxtOut').textContent='Could not read this PDF.';});};
+if($2('pdfTxtBtn'))$2('pdfTxtBtn').onclick=function(){var f=$2('pdfTxtFile').files[0];if(!f){$2('pdfTxtOut').textContent='Choose a PDF file first.';return;}if(typeof pdfjsLib==='undefined'){$2('pdfTxtOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfTxtOut').textContent='Reading PDF...';f.arrayBuffer().then(function(buf){return pdfjsLib.getDocument({data:buf}).promise;}).then(async function(pdf){var text='';for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i);var tc=await page.getTextContent();var items=tc.items.filter(function(it){return typeof it.str==='string';}).map(function(it){return{str:it.str,x:it.transform[4],y:it.transform[5],width:it.width||0,height:it.height||Math.abs(it.transform[3])||0,dir:it.dir||''};});var rows=pdfPagesToTableRows([items]);text+=rows.map(function(r){return r.join('\t');}).join('\n')+'\n\n';}$2('pdfTxtArea').value=text;$2('pdfTxtOut').textContent='Text extracted from '+pdf.numPages+' page(s). Copy or download below.';}).catch(function(e){$2('pdfTxtOut').textContent='Could not read this PDF ('+(e&&e.message?e.message:e)+'). If it is scanned photos, use OCR Image to Text.';});};
 if($2('pdfTxtDl'))$2('pdfTxtDl').onclick=function(){if(!$2('pdfTxtArea').value.trim()){$2('pdfTxtOut').textContent='Extract text from a PDF first, then download.';return;}var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$2('pdfTxtArea').value],{type:'application/msword'}));a.download='pdf-text.doc';a.click();};
 if($2('pdfTxtCopy'))$2('pdfTxtCopy').onclick=function(){copy2($2('pdfTxtArea').value);};
 }
@@ -574,7 +578,7 @@ if(G('nXlBtn'))G('nXlBtn').onclick=async function(){var f=G('nXlFile').files[0];
  try{var wb=XLSX.read(await f.arrayBuffer());var ws=wb.Sheets[wb.SheetNames[0]];
  if(/\.csv$/i.test(f.name)){var out=XLSX.write(wb,{bookType:'xlsx',type:'array'});nDl('converted.xlsx',new Blob([out]));G('nXlOut').textContent='Done! CSV converted to Excel (.xlsx).';}
  else{var csv=XLSX.utils.sheet_to_csv(ws);nDl('converted.csv',new Blob([csv],{type:'text/csv'}));G('nXlOut').textContent='Done! Excel converted to CSV (first sheet).';}
- }catch(e){G('nXlOut').textContent='Could not convert this file.';}};
+ }catch(e){G('nXlOut').textContent='Could not convert this file ('+(e&&e.message?e.message:e)+').';}};
 // Text to speech
 if(G('nTtsBtn'))G('nTtsBtn').onclick=function(){var t=G('nTtsText').value.trim();if(!t){G('nTtsOut').textContent='Type some text first.';return;}
  if(!window.speechSynthesis){G('nTtsOut').textContent='Speech is not supported in this browser.';return;}
@@ -931,7 +935,7 @@ if(O('oXpBtn'))O('oXpBtn').onclick=async function(){var f=O('oXpFile').files[0];
    page.drawText(line,{x:30,y:y,size:10,font:font});y-=16;});
   oDl('excel-to-pdf.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
   O('oXpOut').textContent='Done! PDF downloaded (first sheet, simple text table — colours and exact layout are not kept).';
- }catch(e){O('oXpOut').textContent='Could not convert this file.';}};
+ }catch(e){O('oXpOut').textContent='Could not convert this file ('+(e&&e.message?e.message:e)+').';}};
 // PDF to JPG
 if(O('oPjBtn'))O('oPjBtn').onclick=async function(){var f=O('oPjFile').files[0];
  if(!f){O('oPjOut').textContent='Choose a PDF file first.';return;}
@@ -951,7 +955,7 @@ if(O('oPjBtn'))O('oPjBtn').onclick=async function(){var f=O('oPjFile').files[0];
   if(zip){oDl('pdf-pages-jpg.zip',await zip.generateAsync({type:'blob'}));
    O('oPjOut').textContent='Done! '+pdf.numPages+' JPG image(s) downloaded in one ZIP file.';}
   else O('oPjOut').textContent='Done! '+pdf.numPages+' JPG image(s) downloaded.';
- }catch(e){O('oPjOut').textContent='Could not convert this PDF.';}};
+ }catch(e){O('oPjOut').textContent='Could not convert this PDF ('+(e&&e.message?e.message:e)+').';}};
 // HTML to PDF (html2pdf CDN)
 if(O('oHpBtn'))O('oHpBtn').onclick=function(){var html=O('oHpText').value.trim();
  if(!html){O('oHpOut').textContent='Paste HTML or text first.';return;}
@@ -975,7 +979,7 @@ if(O('oPhBtn'))O('oPhBtn').onclick=async function(){var f=O('oPhFile').files[0];
   var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Converted PDF</title><style>table{border-collapse:collapse;margin:12px 0}td{border:1px solid #ccc;padding:6px 10px;text-align:left}</style></head><body style="font-family:Arial;line-height:1.6">'+body+'</body></html>';
   oDl('pdf-to-html.html',new Blob([html],{type:'text/html'}));
   O('oPhOut').textContent='Done! HTML file downloaded. Note: text only with approximate layout — images and exact design are not kept.';
- }catch(e){O('oPhOut').textContent='Could not convert this PDF.';}};
+ }catch(e){O('oPhOut').textContent='Could not convert this PDF ('+(e&&e.message?e.message:e)+').';}};
 // PDF to PowerPoint (each page becomes a slide image; text not editable)
 if(O('oPptBtn'))O('oPptBtn').onclick=async function(){var f=O('oPptFile').files[0];
  if(!f){O('oPptOut').textContent='Choose a PDF file first.';return;}
@@ -991,7 +995,7 @@ if(O('oPptBtn'))O('oPptBtn').onclick=async function(){var f=O('oPptFile').files[
    slide.addImage({data:c.toDataURL('image/jpeg',0.9),x:0,y:0,w:10,h:5.63});}
   await pptx.writeFile({fileName:'pdf-to-powerpoint.pptx'});
   O('oPptOut').textContent='Done! PowerPoint downloaded. Note: each page is a slide image, so text is not editable.';
- }catch(e){O('oPptOut').textContent='Could not convert this PDF.';}};
+ }catch(e){O('oPptOut').textContent='Could not convert this PDF ('+(e&&e.message?e.message:e)+').';}};
 // PowerPoint to PDF (slide text only, via JSZip)
 if(O('oPpBtn'))O('oPpBtn').onclick=async function(){var f=O('oPpFile').files[0];
  if(!f){O('oPpOut').textContent='Choose a .pptx file first.';return;}
@@ -1014,7 +1018,7 @@ if(O('oPpBtn'))O('oPpBtn').onclick=async function(){var f=O('oPpFile').files[0];
     page.drawText(line,{x:40,y:y,size:12,font:font});y-=20;});}
   oDl('powerpoint-to-pdf.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
   O('oPpOut').textContent='Done! PDF downloaded. Note: slide text only — images, colours and exact layout are not kept.';
- }catch(e){O('oPpOut').textContent='Could not read this PowerPoint file. Use a .pptx file.';}};
+ }catch(e){O('oPpOut').textContent='Could not read this PowerPoint file ('+(e&&e.message?e.message:e)+'). Use a .pptx file.';}};
 // Compress PDF (render pages smaller; text becomes image)
 if(O('oCpBtn'))O('oCpBtn').onclick=async function(){var f=O('oCpFile').files[0];
  if(!f){O('oCpOut').textContent='Choose a PDF file first.';return;}
@@ -1036,7 +1040,7 @@ if(O('oCpBtn'))O('oCpBtn').onclick=async function(){var f=O('oCpFile').files[0];
    O('oCpOut').textContent='This PDF is already small ('+(f.size/1024).toFixed(0)+' KB) — compressing would make it bigger, so the original file was downloaded unchanged.';return;}
   oDl('compressed.pdf',new Blob([out],{type:'application/pdf'}));
   O('oCpOut').textContent='Done! Original: '+(f.size/1024).toFixed(0)+' KB → Compressed: '+(out.length/1024).toFixed(0)+' KB ('+Math.round((1-out.length/f.size)*100)+'% smaller). Note: pages become images, so text is no longer selectable.';
- }catch(e){O('oCpOut').textContent='Could not compress this PDF.';}};
+ }catch(e){O('oCpOut').textContent='Could not compress this PDF ('+(e&&e.message?e.message:e)+').';}};
 // PDF watermark
 if(O('oWmBtn'))O('oWmBtn').onclick=async function(){var f=O('oWmFile').files[0];
  if(!f){O('oWmOut').textContent='Choose a PDF file first.';return;}

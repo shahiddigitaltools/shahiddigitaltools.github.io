@@ -452,7 +452,7 @@ var UTILTOOLS={
   outHTML('<b>Camera is working.</b> Your video stays on this device — nothing is uploaded.');app.insertBefore(v,outBox);
   v.onloadedmetadata=function(){outHTML('<b>Camera is working.</b> Resolution: '+v.videoWidth+' × '+v.videoHeight+' px. Video stays on this device.');};});},
 'speaker-sound-test':function(){var side=field('Speaker',sel([['both','Both speakers'],['left','Left speaker only'],['right','Right speaker only']]));
- btn('Play Test Sound',function(){var ctx=new (window.AudioContext||window.webkitAudioContext)();var osc=ctx.createOscillator();var gain=ctx.createGain();osc.frequency.value=440;osc.type='sine';gain.gain.value=0.15;
+ btn('Play Test Sound',function(){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return out('Your browser cannot play test sound. Try latest Chrome or Edge.');var ctx=new AC();var osc=ctx.createOscillator();var gain=ctx.createGain();osc.frequency.value=440;osc.type='sine';gain.gain.value=0.15;
   var node=gain;if(ctx.createStereoPanner&&side.value!=='both'){var pan=ctx.createStereoPanner();pan.pan.value=side.value==='left'?-1:1;gain.connect(pan);node=pan;}
   osc.connect(gain);node.connect(ctx.destination);osc.start();gain.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+2);osc.stop(ctx.currentTime+2);
   out('Playing a 440 Hz test tone on '+(side.value==='both'?'both speakers':'the '+side.value+' speaker')+' for 2 seconds. If you hear it clearly, your speaker works.');});},
@@ -985,6 +985,100 @@ var BGTOOL={
 
 /* ---------- Media tools: HEIC, Video MP3, MP4 Compressor, GIF, PDF Translator ---------- */
 function loadScriptM(url,check){return new Promise(function(res,rej){if(check&&check())return res();var s=document.createElement('script');s.src=url;s.onload=function(){res();};s.onerror=function(){rej(new Error('A free library could not load. Check internet and try again.'));};document.head.appendChild(s);});}
+/* Native video recording (canvas + MediaRecorder).
+   The old ffmpeg.wasm engine needed SharedArrayBuffer, which GitHub Pages
+   cannot enable, so it always failed there. This runs in every modern
+   browser with no download. Recording happens in real time. */
+function pickVideoMime(){
+ if(typeof MediaRecorder==='undefined'||!MediaRecorder.isTypeSupported)return null;
+ var cands=['video/mp4;codecs="avc1.42E01E,mp4a.40.2"','video/mp4;codecs=avc1','video/mp4',
+  'video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+ for(var i=0;i<cands.length;i++){try{if(MediaRecorder.isTypeSupported(cands[i]))return cands[i];}catch(e){}}
+ return '';
+}
+function drawVideoFrame(cx,video,W,H,fit,pos){
+ var vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;
+ function cover(blur){
+  var sc=Math.max(W/vw,H/vh),dw=vw*sc,dh=vh*sc,x=(W-dw)/2,y=(H-dh)/2;
+  if(pos==='left')x=0;if(pos==='right')x=W-dw;if(pos==='top')y=0;if(pos==='bottom')y=H-dh;
+  if(blur){try{cx.filter='blur(28px) brightness(0.85)';}catch(e){}
+   var m=60;cx.drawImage(video,x-m,y-m,dw+2*m,dh+2*m);try{cx.filter='none';}catch(e){}}
+  else cx.drawImage(video,x,y,dw,dh);
+ }
+ function contain(){
+  var sc=Math.min(W/vw,H/vh),dw=vw*sc,dh=vh*sc;
+  cx.drawImage(video,(W-dw)/2,(H-dh)/2,dw,dh);
+ }
+ if(fit==='blur'){cx.fillStyle='#000';cx.fillRect(0,0,W,H);cover(true);contain();}
+ else if(fit==='black'){cx.fillStyle='#000';cx.fillRect(0,0,W,H);contain();}
+ else cover(false);
+}
+async function recordVideoClip(o){
+ var mime=pickVideoMime();
+ if(mime===null)throw new Error('Your browser cannot record video. Please use the latest Chrome, Edge or Safari.');
+ var video=document.createElement('video');
+ video.playsInline=true;video.preload='auto';video.crossOrigin='anonymous';
+ var url=URL.createObjectURL(o.file);video.src=url;
+ try{
+  await new Promise(function(res,rej){
+   var t=setTimeout(function(){rej(new Error('Video took too long to open. Try a smaller MP4 video.'));},30000);
+   video.onloadedmetadata=function(){clearTimeout(t);res();};
+   video.onerror=function(){clearTimeout(t);rej(new Error('Could not open this video. MP4, MOV and WebM work best.'));};
+  });
+  var vw=video.videoWidth,vh=video.videoHeight,dur=video.duration||0;
+  if(!vw||!vh)throw new Error('Could not read this video size. Try an MP4 video.');
+  var W=o.width,H=o.height;
+  if(o.maxWidth){var sc=Math.min(1,o.maxWidth/vw);W=Math.max(2,Math.round(vw*sc/2)*2);H=Math.max(2,Math.round(vh*sc/2)*2);}
+  var start=Math.max(0,o.start||0),end=o.end?Math.min(o.end,dur||o.end):dur;
+  if(!(end>start))throw new Error('End time must be after start time.');
+  var canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+  var cx=canvas.getContext('2d');
+  if(!canvas.captureStream)throw new Error('Your browser cannot record video. Please use the latest Chrome or Edge.');
+  var stream=canvas.captureStream(30);
+  var audioCtx=null,hasAudio=false;
+  try{
+   var AC=window.AudioContext||window.webkitAudioContext;
+   if(AC){audioCtx=new AC();var src=audioCtx.createMediaElementSource(video);
+    var dest=audioCtx.createMediaStreamDestination();src.connect(dest);
+    dest.stream.getAudioTracks().forEach(function(t){stream.addTrack(t);hasAudio=true;});
+    if(audioCtx.resume)await audioCtx.resume();}
+  }catch(e){hasAudio=false;}
+  var rec;
+  try{rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:o.bitrate||6000000,audioBitsPerSecond:160000}:{videoBitsPerSecond:o.bitrate||6000000});}
+  catch(e){throw new Error('Your browser refused this video quality. Try 1080 × 1920 or a smaller size.');}
+  var chunks=[];rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+  var stopped=new Promise(function(res){rec.onstop=res;});
+  await new Promise(function(res){
+   var done=false;function fin(){if(!done){done=true;res();}}
+   video.onseeked=fin;try{video.currentTime=start;}catch(e){fin();}
+   setTimeout(fin,5000);
+  });
+  drawVideoFrame(cx,video,W,H,o.fit,o.pos);
+  rec.start(500);
+  try{await video.play();}catch(e){
+   try{rec.stop();}catch(e2){}
+   throw new Error('Browser blocked video playback. Tap the video once to play it, then press the button again.');
+  }
+  await new Promise(function(res){
+   var t0=Date.now(),len=end-start;
+   function frame(){
+    drawVideoFrame(cx,video,W,H,o.fit,o.pos);
+    if(o.onProgress)o.onProgress(Math.min(1,Math.max(0,(video.currentTime-start)/len)));
+    if(video.ended||video.currentTime>=end||Date.now()-t0>(len+20)*1000){res();return;}
+    requestAnimationFrame(frame);
+   }
+   requestAnimationFrame(frame);
+  });
+  try{video.pause();}catch(e){}
+  if(rec.state!=='inactive')rec.stop();
+  await stopped;
+  if(audioCtx&&audioCtx.close)try{audioCtx.close();}catch(e){}
+  var type=(mime||'video/webm').split(';')[0];
+  var blob=new Blob(chunks,{type:type});
+  if(!blob.size)throw new Error('Recording produced an empty file. Try a shorter clip or 1080 × 1920 quality.');
+  return{blob:blob,ext:type==='video/mp4'?'mp4':'webm',width:W,height:H,hasAudio:hasAudio};
+ }finally{URL.revokeObjectURL(url);}
+}
 function fmtMB(n){return n>=1048576?(n/1048576).toFixed(2)+' MB':Math.max(1,Math.round(n/1024))+' KB';}
 function baseName(f){return ((f&&f.name)||'file').replace(/\.[^.]+$/,'');}
 function noteM(t){var p=el('p',null,t);p.style.cssText='color:#64748b;font-size:14px;line-height:1.6';app.appendChild(p);return p;}
@@ -1079,41 +1173,32 @@ var MEDIATOOLS={
  noteM('Free and private: audio is extracted in your browser, the video is never uploaded. Long videos take time and memory on a phone.');
 },
 'mp4-compressor':function(){
- var f=field('Choose video file (MP4, MOV, WebM, MKV)',fileIn('video/*,.mp4,.mov,.webm,.mkv,.m4v'));
- var preset=field('Compressed size',sel([['854|28|96','Small — 480p, best for WhatsApp'],['1280|26|96','Balanced — 720p, good quality'],['1920|23|128','High — 1080p, keep detail']],'1280|26|96'));
+ var f=field('Choose video file (MP4, MOV, WebM)',fileIn('video/*,.mp4,.mov,.webm,.m4v'));
+ var preset=field('Compressed size',sel([['854|900000','Small — 480p, best for WhatsApp'],['1280|2500000','Balanced — 720p, good quality'],['1920|5000000','High — 1080p, keep detail']],'1280|2500000'));
  var player=el('video');player.controls=true;player.playsInline=true;player.style.cssText='display:none;width:100%;max-height:360px;margin-top:14px;border-radius:12px;background:#000';app.appendChild(player);
  var lastBlob=null,lastName='compressed.mp4';
  btn('Compress Video',async function(b){
   var file=f.files[0];if(!file)return out('Please choose a video file first.');
   if(file.size>250*1048576)return out('This video is '+fmtMB(file.size)+'. In-browser compression works best under about 100 MB and cannot handle over about 250 MB — please trim it or use a computer.');
+  var parts=preset.value.split('|');
   b.disabled=true;
   try{
-   out('Loading free video engine (first time about 25 MB, then cached)…');
-   await loadScriptM('https://unpkg.com/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js',function(){return !!window.FFmpeg;});
-   if(!window.__ffmpeg){
-    window.__ffmpeg=FFmpeg.createFFmpeg({log:false,corePath:'https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js'});
-   }
-   var ff=window.__ffmpeg;
-   ff.setProgress(function(p){if(p&&p.ratio>=0&&p.ratio<=1)out('Compressing… '+Math.round(p.ratio*100)+'% — keep this tab open.');});
-   if(!ff.isLoaded())await ff.load();
-   var ext=(file.name.match(/\.([a-z0-9]+)$/i)||[])[1]||'mp4';ext=ext.toLowerCase();
-   var inName='input.'+ext,outName='output.mp4';
-   out('Compressing… 0% — keep this tab open.');
-   ff.FS('writeFile',inName,await FFmpeg.fetchFile(file));
-   var parts=preset.value.split('|');
-   await ff.run('-i',inName,'-vf','scale=min('+parts[0]+'\\,iw):-2','-c:v','libx264','-preset','veryfast','-crf',parts[1],'-pix_fmt','yuv420p','-c:a','aac','-b:a',parts[2]+'k','-movflags','+faststart',outName);
-   var data=ff.FS('readFile',outName);
-   try{ff.FS('unlink',inName);ff.FS('unlink',outName);}catch(e){}
-   lastBlob=new Blob([data.buffer],{type:'video/mp4'});lastName=baseName(file)+'-compressed.mp4';
+   out('Compressing… 0% — the video plays while it compresses, keep this tab open.');
+   var r=await recordVideoClip({file:file,maxWidth:+parts[0],bitrate:+parts[1],fit:'crop',
+    onProgress:function(p){out('Compressing… '+Math.round(p*100)+'% — keep this tab open.');}});
+   lastBlob=r.blob;lastName=baseName(file)+'-compressed.'+r.ext;
    player.src=URL.createObjectURL(lastBlob);player.style.display='block';
    dl(lastName,lastBlob);
    var pct=file.size?Math.round((1-lastBlob.size/file.size)*100):0;
-   out('Done. Original '+fmtMB(file.size)+' → compressed '+fmtMB(lastBlob.size)+(pct>0?(' ('+pct+'% smaller)'):' (this video was already well compressed, so it did not get smaller — try the Small 480p option)')+'. Downloading '+lastName+'; preview above.');
-  }catch(e){out('Error: '+(e&&e.message||e)+' — check internet for the first engine load, keep the tab open, and try a smaller video if it keeps failing.');}
+   out('Done. Original '+fmtMB(file.size)+' → compressed '+fmtMB(lastBlob.size)+' ('+r.width+' × '+r.height+' px)'
+    +(pct>0?(' ('+pct+'% smaller)'):' (this video was already well compressed, so it did not get smaller — try the Small 480p option)')
+    +'. Downloading '+lastName+'; preview above.'
+    +(r.ext==='webm'?' Note: your browser saved WebM instead of MP4 — latest Chrome saves MP4.':''));
+  }catch(e){out('Error: '+(e&&e.message||e));}
   b.disabled=false;
  });
  btn('Download Compressed Video Again',function(){if(!lastBlob)return out('Compress a video first.');dl(lastName,lastBlob);out('Downloading '+lastName+'.');},true);
- noteM('Free and private: compression runs in your browser, the video is never uploaded. First use downloads a video engine (about 25 MB). Long videos can take several minutes on a phone — a computer is faster.');
+ noteM('Free and private: compression runs in your browser, the video is never uploaded. It records in real time, so a 1 minute video takes about 1 minute — keep the tab open. Long videos are faster on a computer.');
 },
 'gif-maker':function(){
  var mode=field('Make GIF from',sel([['images','Photos (2 or more images)'],['video','Video clip']],'images'));
@@ -1370,57 +1455,25 @@ var REELTOOL={
   e=Math.min(e,meta.dur);
   var len=e-s;
   if(len>600)return out('This clip is '+fmtT(len)+' long. Please trim it to 10 minutes or less so your browser can finish it.');
-  var q=quality.value.split('|'),dims=q[0].split('x'),W=+dims[0],H=+dims[1],crf=q[1],mb=+q[2];
+  var q=quality.value.split('|'),dims=q[0].split('x'),W=+dims[0],H=+dims[1],mb=+q[2];
   var cs=fit.value==='crop'?cropSize():{w:meta.w,h:meta.h};
   var upscaled=cs.w<W;
   b.disabled=true;
   try{
-   out('Loading free video engine (first time about 25 MB, then cached)…');
-   await loadScriptM('https://unpkg.com/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js',function(){return !!window.FFmpeg;});
-   if(!window.__ffmpeg){
-    window.__ffmpeg=FFmpeg.createFFmpeg({log:false,corePath:'https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js'});
-   }
-   var ff=window.__ffmpeg;
-   ff.setProgress(function(p){
-    if(p&&p.ratio>=0)out('Making your reel clip… '+Math.min(99,Math.round(p.ratio*100))+'% — keep this tab open.'+(W>=2160?' 4K takes much longer, especially on a phone.':''));
-   });
-   if(!ff.isLoaded())await ff.load();
-   var ext=((file.name.match(/\.([a-z0-9]+)$/i)||[])[1]||'mp4').toLowerCase();
-   var inName='input.'+ext,outName='reel.mp4';
-   out('Making your reel clip… 0% — keep this tab open.');
-   ff.FS('writeFile',inName,await FFmpeg.fetchFile(file));
-   var args=['-ss',String(s),'-i',inName,'-t',String(len)];
-   if(fit.value==='blur'){
-    var fc='[0:v]split=2[bg][fg];'
-     +'[bg]scale='+W+':'+H+':force_original_aspect_ratio=increase:flags=lanczos,crop='+W+':'+H+',boxblur=24:6[bg2];'
-     +'[fg]scale='+W+':'+H+':force_original_aspect_ratio=decrease:flags=lanczos[fg2];'
-     +'[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1[v]';
-    args=args.concat(['-filter_complex',fc,'-map','[v]','-map','0:a?']);
-   }else if(fit.value==='black'){
-    args=args.concat(['-vf','scale='+W+':'+H+':force_original_aspect_ratio=decrease:flags=lanczos,pad='+W+':'+H+':(ow-iw)/2:(oh-ih)/2:black,setsar=1']);
-   }else{
-    var cx='(iw-'+W+')/2',cy='(ih-'+H+')/2';
-    if(pos.value==='left')cx='0';
-    if(pos.value==='right')cx='iw-'+W;
-    if(pos.value==='top')cy='0';
-    if(pos.value==='bottom')cy='ih-'+H;
-    args=args.concat(['-vf','scale='+W+':'+H+':force_original_aspect_ratio=increase:flags=lanczos,crop='+W+':'+H+':'+cx+':'+cy+',setsar=1']);
-   }
-   args=args.concat(['-c:v','libx264','-preset',W>=2160?'faster':'veryfast','-crf',crf,
-    '-maxrate',mb+'M','-bufsize',(mb*2)+'M','-pix_fmt','yuv420p',
-    '-c:a','aac','-b:a','160k','-movflags','+faststart',outName]);
-   await ff.run.apply(ff,args);
-   var data=ff.FS('readFile',outName);
-   try{ff.FS('unlink',inName);ff.FS('unlink',outName);}catch(e2){}
-   lastBlob=new Blob([data.buffer],{type:'video/mp4'});
-   lastName=baseName(file)+'-reel-'+W+'x'+H+'.mp4';
+   out('Making your reel clip… 0% — the clip plays while it records, keep this tab open.'+(W>=2160?' 4K is heavy on a phone; 1080 × 1920 is faster.':''));
+   var r=await recordVideoClip({file:file,start:s,end:e,width:W,height:H,fit:fit.value,pos:pos.value,
+    bitrate:mb*1000000,
+    onProgress:function(p){out('Making your reel clip… '+Math.round(p*100)+'% — keep this tab open.'+(W>=2160?' 4K is heavy on a phone.':''));}});
+   lastBlob=r.blob;
+   lastName=baseName(file)+'-reel-'+W+'x'+H+'.'+r.ext;
    if(result.src)URL.revokeObjectURL(result.src);
    result.src=URL.createObjectURL(lastBlob);result.style.display='block';
    dl(lastName,lastBlob);
    out('Done. Reel clip ready: '+W+' × '+H+' px (9:16), '+fmtT(len)+' long, '+fmtMB(lastBlob.size)+'. Downloading '+lastName+'; preview above.'
+    +(r.ext==='webm'?' Note: your browser saved WebM instead of MP4 — latest Chrome saves MP4, and Instagram/TikTok accept WebM uploads from a computer.':'')
     +(upscaled?' Note: your source was about '+cs.w+' × '+cs.h+', so this file is upscaled — it is not true '+(W>=2160?'4K':'HD')+' quality.':''));
-  }catch(e){
-   out('Error: '+(e&&e.message||e)+' — check internet for the first engine load, keep the tab open, and try 1080 × 1920 or a shorter clip if it keeps failing. 4K needs a strong phone or a computer.');
+  }catch(err){
+   out('Error: '+(err&&err.message||err)+' Try 1080 × 1920 or a shorter clip if it keeps failing.');
   }
   b.disabled=false;
  });
@@ -1428,7 +1481,7 @@ var REELTOOL={
   if(!lastBlob)return out('Make a reel clip first.');
   dl(lastName,lastBlob);out('Downloading '+lastName+'.');
  },true);
- noteM('Free and private: trimming and converting run in your browser, the video is never uploaded. First use downloads a video engine (about 25 MB). 1080 × 1920 is best for Instagram, TikTok and YouTube Shorts; choose 4K only when your original video is truly 4K, otherwise it is just a bigger upscaled file.');
+ noteM('Free and private: trimming and converting run in your browser, the video is never uploaded. The clip records in real time, so a 30 second clip takes about 30 seconds. 1080 × 1920 is best for Instagram, TikTok and YouTube Shorts; choose 4K only when your original video is truly 4K, otherwise it is just a bigger upscaled file.');
 }
 };
 
