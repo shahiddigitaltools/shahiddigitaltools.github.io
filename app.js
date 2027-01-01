@@ -12,19 +12,22 @@ function convertUnit(type,val,from,to){if(type==='temp'){var c=from==='C'?val:fr
 function convertCase(t,mode){t=t||'';if(mode==='upper')return t.toUpperCase();if(mode==='lower')return t.toLowerCase();if(mode==='title')return t.toLowerCase().replace(/\b\w/g,function(c){return c.toUpperCase();});if(mode==='sentence')return t.toLowerCase().replace(/(^\s*\w|[.!?]\s*\w)/g,function(c){return c.toUpperCase();});if(mode==='capitalize')return t.charAt(0).toUpperCase()+t.slice(1).toLowerCase();return t;}
 function dedupeLines(t){var seen={},out=[];(t||'').split(/\n/).forEach(function(l){var k=l.trim();if(k&&!seen[k]){seen[k]=1;out.push(l);}});return out.join('\n');}
 function formatJSON(t){try{return{ok:true,text:JSON.stringify(JSON.parse(t),null,2)};}catch(e){return{ok:false,text:'Invalid JSON: '+e.message};}}
-function calcEMI(p,annualRate,months){if(!(p>0&&months>0))return null;var r=annualRate/1200,emi=r===0?p/months:p*r*Math.pow(1+r,months)/(Math.pow(1+r,months)-1);return{emi:Math.round(emi*100)/100,total:Math.round(emi*months*100)/100,interest:Math.round((emi*months-p)*100)/100};}
+function calcEMI(p,annualRate,months){if(!(p>0&&months>0&&annualRate>=0))return null;var r=annualRate/1200,emi=r===0?p/months:p*r*Math.pow(1+r,months)/(Math.pow(1+r,months)-1);return{emi:Math.round(emi*100)/100,total:Math.round(emi*months*100)/100,interest:Math.round((emi*months-p)*100)/100};}
 function randomInt(min,max){min=Math.ceil(min);max=Math.floor(max);if(max<min)return null;return min+Math.floor(Math.random()*(max-min+1));}
 function hexToRgb(hex){var m=/^#?([0-9a-f]{6})$/i.exec(hex||'');if(!m)return null;var n=parseInt(m[1],16);return{r:n>>16&255,g:n>>8&255,b:n&255};}
-// PDF to Excel: poori file sirf EK column (Column A) mein — har PDF line = ek row, alag columns kabhi nahi.
-// Convert mein koi text ya digit remove nahi hota: har item ka har character (numbers, commas, decimal,
-// %, dates, symbols, leading zeros) Column A mein jata hai. Sirf Excel file mein ja hi na sakne wale
-// invisible control characters hataye jate hain, printable text/digit kabhi nahi.
-function pdfItemsToSingleColumnRows(items){
- var clean=(items||[]).filter(function(it){return it&&it.str!==undefined&&it.str!==null&&''+it.str!=='';})
+// PDF to Excel: EK hi sheet (Sheet1), lekin column alag alag — PDF table jaisay.
+// Sari PDF ke sab pages usi ek sheet mein aate hain, Page 1/Page 2 wali alag sheets nahi banti.
+// Convert mein koi text ya digit remove nahi hota: har item ka har character (numbers, commas,
+// decimal, %, dates, symbols, leading zeros) apne column ke cell mein jata hai. Sirf Excel file
+// mein ja hi na sakne wale invisible control characters hataye jate hain, printable text/digit kabhi nahi.
+function pdfCleanItems(items){
+ return (items||[]).filter(function(it){return it&&it.str!==undefined&&it.str!==null&&''+it.str!=='';})
   .map(function(it){return{str:(''+it.str).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,''),x:+it.x||0,y:+it.y||0,width:+it.width||0,height:+it.height||0,dir:it.dir||''};})
   .filter(function(it){return it.str!=='';})
   .sort(function(a,b){return (b.y-a.y)||(a.x-b.x);});
- var lines=[];
+}
+function pdfItemsToLines(items){
+ var clean=pdfCleanItems(items),lines=[];
  clean.forEach(function(it){
   if(!it.str.trim()){ // sirf space wala item: line na banao, lekin alfaaz ke darmiyan space yaad rakho
    if(lines.length)lines[lines.length-1].items.push(it);
@@ -35,38 +38,107 @@ function pdfItemsToSingleColumnRows(items){
   if(line&&Math.abs(it.y-line.y)<=tol){line.items.push(it);if(it.height>line.height)line.height=it.height;}
   else lines.push({y:it.y,height:it.height||10,items:[it]});
  });
- var rows=[];
- lines.forEach(function(line){
-  var rtl=line.items.filter(function(it){return it.dir==='rtl';}).length>line.items.length/2;
-  var parts=line.items.sort(function(a,b){return rtl?(b.x-a.x):(a.x-b.x);}),text='',prev=null;
-  parts.forEach(function(it){
-   var raw=it.str;
-   if(!raw.trim()){if(text&&!/\s$/.test(text))text+=' ';return;}
-   var piece=raw.trim(); // piece ke andar ke spaces/digits/symbols bilkul waisay hi rehte hain
-   if(!text){text=piece;prev=it;return;}
-   var explicitSpace=/^\s/.test(raw)||(prev&&/\s$/.test(prev.str))||/\s$/.test(text);
+ return lines;
+}
+// Ek line ko table ke cells mein todo: bara horizontal gap = naya column,
+// chhota word-gap = usi cell mein space. 2+ spaces/tabs bhi column separator hain.
+function pdfLineToSegments(line){
+ var rtl=line.items.filter(function(it){return it.dir==='rtl';}).length>line.items.length/2;
+ var parts=line.items.slice().sort(function(a,b){return rtl?(b.x-a.x):(a.x-b.x);});
+ var segments=[],cur=null,prev=null;
+ function startSeg(text,it,segX,segEnd){cur={text:text,x:(segX===undefined?it.x:segX),
+  end:(segEnd===undefined?it.x+(it.width||text.length*(it.height||10)*0.5):segEnd)};segments.push(cur);}
+ parts.forEach(function(it){
+  var raw=it.str;
+  if(!raw.trim()){prev=it;return;}
+  // Ek hi item ke andar 2+ spaces/tabs = column separator; har hisse ki x jagah
+  // item ki width mein us ke character position ke hisab se andaza lagao.
+  var trimmed=raw.trim(),pieces=[],mm,re=/[^\s]+(?: [^\s]+)*/g;
+  while((mm=re.exec(trimmed))!==null){
+   var frac=trimmed.length?mm.index/trimmed.length:0;
+   var wfrac=trimmed.length?mm[0].length/trimmed.length:1;
+   var itemW=it.width||trimmed.length*(it.height||10)*0.5;
+   pieces.push({text:mm[0],x:it.x+frac*itemW,end:it.x+(frac+wfrac)*itemW});}
+  pieces.forEach(function(pc,pi){
+   var piece=pc.text;
+   if(!cur){startSeg(piece,it,pc.x,pc.end);prev=it;return;}
+   if(pi>0){startSeg(piece,it,pc.x,pc.end);prev=it;return;} // ek hi item ke andar 2+ spaces = naya column
    var gap=null;
-   if(prev&&prev.width)gap=rtl?(prev.x-(it.x+it.width)):(it.x-(prev.x+prev.width));
-   var glued=/^[.,;:!?%\)\]\/]/.test(piece)||/[\(\[\{\$€£¥\/\-]$/.test(text);
+   if(prev){var prevW=prev.width||prev.str.trim().length*(prev.height||10)*0.5;
+    gap=rtl?(prev.x-(it.x+(it.width||0))):(it.x-(prev.x+prevW));}
+   var glued=/^[.,;:!?%\)\]\/]/.test(piece)||/[\(\[\{\$€£¥\/\-]$/.test(cur.text);
    var close=gap!==null&&gap<Math.max(1,(it.height||10)*0.12);
-   var needSpace=!/\s$/.test(text)&&(explicitSpace||(!glued&&!close));
-   text+=(needSpace?' ':'')+piece;
+   var bigGap=gap!==null&&gap>Math.max(14,(it.height||10)*1.4);
+   if(bigGap&&!glued){startSeg(piece,it,pc.x,pc.end);}
+   else{
+    var explicitSpace=/^\s/.test(raw)||(prev&&/\s$/.test(prev.str));
+    cur.text+=((!glued&&!close&&(explicitSpace||gap===null||gap>0))?' ':'')+piece;
+    cur.x=Math.min(cur.x,pc.x);cur.end=Math.max(cur.end,pc.end);
+   }
    prev=it;
   });
-  text=text.replace(/\s+$/,'');
-  if(!text)return;
-  // Excel ek cell mein 32,767 characters se zyada nahi rakhta; lambi line ko Column A ki
-  // agli rows mein tod do taake akhir ka text/digit cut na ho. Koi character drop nahi hota.
-  while(text.length>32000){rows.push([text.slice(0,32000)]);text=text.slice(32000);}
-  rows.push([text]);
+ });
+ return{segments:segments,rtl:rtl};
+}
+// Sab pages ki lines ko ek hi table (rows x columns) mein badlo.
+function pdfPagesToTableRows(pages){
+ var allLines=[];
+ (pages||[]).forEach(function(items){pdfItemsToLines(items).forEach(function(line){allLines.push(pdfLineToSegments(line));});});
+ allLines=allLines.filter(function(l){return l.segments.length;});
+ if(!allLines.length)return[];
+ var rtlLines=allLines.filter(function(l){return l.rtl;}).length>allLines.length/2;
+ // Column ki jagah un lines se seekho jin mein 2+ cells hain (asal table lines).
+ var candidates=[];
+ allLines.forEach(function(l){if(l.segments.length>1)l.segments.forEach(function(sg){candidates.push(sg);});});
+ if(!candidates.length)candidates=allLines[0].segments;
+ candidates=candidates.slice().sort(function(a,b){return a.x-b.x;});
+ var cols=[];
+ candidates.forEach(function(sg){
+  var found=null;
+  for(var i=0;i<cols.length;i++){var c=cols[i];
+   var overlap=Math.min(sg.end,c.maxEnd)-Math.max(sg.x,c.minX);
+   if(Math.abs(sg.x-c.minX)<=18||Math.abs(sg.end-c.maxEnd)<=18||overlap>=Math.min(10,(sg.end-sg.x)*0.3)){found=c;break;}}
+  if(found){found.minX=Math.min(found.minX,sg.x);found.maxEnd=Math.max(found.maxEnd,sg.end);}
+  else cols.push({minX:sg.x,maxEnd:sg.end});
+ });
+ cols.sort(function(a,b){return a.minX-b.minX;});
+ function colIndex(sg){
+  var best=0,bestScore=Infinity;
+  cols.forEach(function(c,i){
+   var overlap=Math.min(sg.end,c.maxEnd)-Math.max(sg.x,c.minX);
+   var score=overlap>0?-overlap:Math.min(Math.abs(sg.x-c.minX),Math.abs(sg.end-c.maxEnd));
+   if(score<bestScore){bestScore=score;best=i;}});
+  return rtlLines?(cols.length-1-best):best;
+ }
+ var rows=[];
+ allLines.forEach(function(l){
+  var row=[];for(var i=0;i<cols.length;i++)row.push('');
+  l.segments.forEach(function(sg){
+   var idx=colIndex(sg);
+   row[idx]=row[idx]?(row[idx]+' '+sg.text):sg.text; // ek column ke do hisse: dono mehfooz, space se jod do
+  });
+  // Excel ek cell mein 32,767 characters se zyada nahi rakhta; lamba cell agli row ke
+  // usi column mein continue karo taake akhir ka text/digit cut na ho.
+  var extra=[];
+  row=row.map(function(cell,ci){
+   while(cell.length>32000){var cont=[];for(var j=0;j<cols.length;j++)cont.push('');
+    cont[ci]=cell.slice(32000,64000);extra.push(cont);cell=cell.slice(0,32000);}
+   return cell;});
+  rows.push(row);extra.forEach(function(r){rows.push(r);});
  });
  return rows;
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={countWords:countWords,textStats:textStats,genPassword:genPassword,calcAge:calcAge,calcBMI:calcBMI,pctOf:pctOf,pctChange:pctChange,convertUnit:convertUnit,convertCase:convertCase,dedupeLines:dedupeLines,formatJSON:formatJSON,calcEMI:calcEMI,randomInt:randomInt,hexToRgb:hexToRgb,pdfItemsToSingleColumnRows:pdfItemsToSingleColumnRows};}
+function pdfItemsToTableRows(items){return pdfPagesToTableRows([items]);}
+if(typeof module!=='undefined'&&module.exports){module.exports={countWords:countWords,textStats:textStats,genPassword:genPassword,calcAge:calcAge,calcBMI:calcBMI,pctOf:pctOf,pctChange:pctChange,convertUnit:convertUnit,convertCase:convertCase,dedupeLines:dedupeLines,formatJSON:formatJSON,calcEMI:calcEMI,randomInt:randomInt,hexToRgb:hexToRgb,pdfItemsToTableRows:pdfItemsToTableRows,pdfPagesToTableRows:pdfPagesToTableRows};}
 
 if(typeof document!=='undefined'){
 var $=function(id){return document.getElementById(id);};
-function copyText(t){if(navigator.clipboard)navigator.clipboard.writeText(t);}
+function robustCopy(t){t=''+(t||'');if(!t.trim())return Promise.resolve(false);
+ if(navigator.clipboard&&window.isSecureContext!==false)return navigator.clipboard.writeText(t).then(function(){return true;}).catch(function(){return fallbackCopy(t);});
+ return Promise.resolve(fallbackCopy(t));}
+function fallbackCopy(t){try{var ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);ta.select();var ok=document.execCommand('copy');ta.remove();return ok;}catch(e){return false;}}
+window.__robustCopy=robustCopy;
+function copyText(t){return robustCopy(t);}
 function download(name,text){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=name;a.click();}
 // Search + category filter
 var search=$('toolSearch');
@@ -81,14 +153,14 @@ if($('wcText')){$('wcText').addEventListener('input',updCount);updCount();}
 function updCC(){var s=textStats($('ccText').value);$('ccChars').textContent=s.chars;$('ccNoSpace').textContent=s.charsNoSpace;$('ccWords').textContent=s.words;}
 if($('ccText')){$('ccText').addEventListener('input',updCC);updCC();}
 // Password
-if($('pwBtn'))$('pwBtn').onclick=function(){var p=genPassword(+$('pwLen').value,{upper:$('pwUpper').checked,numbers:$('pwNum').checked,symbols:$('pwSym').checked});$('pwOut').textContent=p;};
+if($('pwBtn'))$('pwBtn').onclick=function(){var len=Math.min(64,Math.max(4,+$('pwLen').value||16));$('pwLen').value=len;var p=genPassword(len,{upper:$('pwUpper').checked,numbers:$('pwNum').checked,symbols:$('pwSym').checked});$('pwOut').textContent=p;};
 if($('pwCopy'))$('pwCopy').onclick=function(){copyText($('pwOut').textContent);this.textContent='Copied!';var b=this;setTimeout(function(){b.textContent='Copy Password';},1500);};
 // Age
 if($('ageBtn'))$('ageBtn').onclick=function(){var a=calcAge($('ageDob').value);$('ageOut').textContent=a?('Age: '+a.years+' years, '+a.months+' months, '+a.days+' days\nTotal days lived: '+a.totalDays.toLocaleString()+'  |  Total weeks: '+a.totalWeeks.toLocaleString()):'Please enter a valid date of birth.';};
 // BMI
 if($('bmiBtn'))$('bmiBtn').onclick=function(){var r=calcBMI(+$('bmiKg').value,+$('bmiCm').value);$('bmiOut').textContent=r?('Your BMI is '+r.bmi+' — '+r.category):'Please enter valid weight and height.';};
 // Percentage
-if($('pctBtn'))$('pctBtn').onclick=function(){var p=+$('pctP').value,n=+$('pctN').value;$('pctOut').textContent=p+'% of '+n+' = '+pctOf(p,n);};
+if($('pctBtn'))$('pctBtn').onclick=function(){if($('pctP').value===''||$('pctN').value===''){$('pctOut').textContent='Enter both numbers first.';return;}var p=+$('pctP').value,n=+$('pctN').value;$('pctOut').textContent=p+'% of '+n+' = '+pctOf(p,n);};
 if($('pctBtn2'))$('pctBtn2').onclick=function(){var a=+$('pctA').value,b=+$('pctB').value,c=pctChange(a,b);$('pctOut2').textContent=c===null?'Enter a starting value above zero.':('Change from '+a+' to '+b+' = '+(c>=0?'+':'')+c.toFixed(2)+'%');};
 // Unit converter
 var unitNames={length:['m','km','cm','mm','mi','yd','ft','in'],weight:['kg','g','lb','oz','t'],temp:['C','F','K']};
@@ -101,11 +173,11 @@ if($('caseCopy'))$('caseCopy').onclick=function(){copyText($('caseText').value);
 // Dedupe
 if($('dupBtn'))$('dupBtn').onclick=function(){var before=$('dupText').value.split(/\n/).filter(function(l){return l.trim();}).length;$('dupText').value=dedupeLines($('dupText').value);var after=$('dupText').value?$('dupText').value.split(/\n/).length:0;$('dupOut').textContent='Removed '+(before-after)+' duplicate line(s). '+after+' unique line(s) remain.';};
 if($('dupCopy'))$('dupCopy').onclick=function(){copyText($('dupText').value);};
-if($('dupDl'))$('dupDl').onclick=function(){download('unique-lines.txt',$('dupText').value);};
+if($('dupDl'))$('dupDl').onclick=function(){if(!$('dupText').value.trim()){$('dupOut').textContent='Paste some lines first.';return;}download('unique-lines.txt',$('dupText').value);};
 // JSON
 if($('jsonBtn'))$('jsonBtn').onclick=function(){var r=formatJSON($('jsonText').value);$('jsonText').value=r.ok?r.text:$('jsonText').value;$('jsonOut').textContent=r.ok?'Valid JSON — formatted above.':r.text;};
 if($('jsonCopy'))$('jsonCopy').onclick=function(){copyText($('jsonText').value);};
-if($('jsonDl'))$('jsonDl').onclick=function(){download('formatted.json',$('jsonText').value);};
+if($('jsonDl'))$('jsonDl').onclick=function(){var r=formatJSON($('jsonText').value);if(!r.ok){$('jsonOut').textContent=r.text+' Fix it before downloading.';return;}download('formatted.json',r.text);};
 // Color picker
 function updColor(){var hex=$('colorIn').value,rgb=hexToRgb(hex);$('colorSwatch').style.background=hex;$('colorOut').textContent='HEX: '+hex.toUpperCase()+(rgb?'\nRGB: rgb('+rgb.r+', '+rgb.g+', '+rgb.b+')':'');}
 if($('colorIn')){$('colorIn').addEventListener('input',updColor);updColor();}
@@ -114,11 +186,11 @@ if($('colorCopy'))$('colorCopy').onclick=function(){copyText($('colorIn').value.
 if($('emiBtn'))$('emiBtn').onclick=function(){var r=calcEMI(+$('emiP').value,+$('emiRate').value,+$('emiMonths').value);$('emiOut').textContent=r?('Monthly payment (EMI): '+r.emi.toLocaleString()+'\nTotal payment: '+r.total.toLocaleString()+'\nTotal interest: '+r.interest.toLocaleString()):'Please enter valid loan details.';};
 // Image compressor / resizer
 var imgObj=null;
-if($('imgFile'))$('imgFile').onchange=function(){var f=this.files[0];if(!f)return;var img=new Image();img.onload=function(){imgObj=img;$('imgInfo').textContent='Original: '+img.width+' × '+img.height+' px, '+(f.size/1024).toFixed(1)+' KB';$('imgW').value=img.width;};img.src=URL.createObjectURL(f);};
-if($('imgBtn'))$('imgBtn').onclick=function(){if(!imgObj){$('imgInfo').textContent='Please choose an image first.';return;}var w=+$('imgW').value||imgObj.width,h=Math.round(imgObj.height*w/imgObj.width),q=(+$('imgQ').value||80)/100;var c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(imgObj,0,0,w,h);c.toBlob(function(blob){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='compressed-image.jpg';a.click();$('imgInfo').textContent='Downloaded: '+w+' × '+h+' px, '+(blob.size/1024).toFixed(1)+' KB';},'image/jpeg',q);};
+if($('imgFile'))$('imgFile').onchange=function(){var f=this.files[0];if(!f)return;var img=new Image();img.onload=function(){imgObj=img;$('imgInfo').textContent='Original: '+img.width+' × '+img.height+' px, '+(f.size/1024).toFixed(1)+' KB';$('imgW').value=img.width;};img.onerror=function(){$('imgInfo').textContent='Could not read this image. Try a JPG or PNG file.';};img.src=URL.createObjectURL(f);};
+if($('imgBtn'))$('imgBtn').onclick=function(){if(!imgObj){$('imgInfo').textContent='Please choose an image first.';return;}var w=+$('imgW').value||imgObj.width,h=Math.round(imgObj.height*w/imgObj.width),q=(+$('imgQ').value||80)/100;var c=document.createElement('canvas');c.width=w;c.height=h;var cx=c.getContext('2d');cx.fillStyle='#ffffff';cx.fillRect(0,0,w,h);cx.drawImage(imgObj,0,0,w,h);c.toBlob(function(blob){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='compressed-image.jpg';a.click();$('imgInfo').textContent='Downloaded: '+w+' × '+h+' px, '+(blob.size/1024).toFixed(1)+' KB';},'image/jpeg',q);};
 // QR code (uses QRCode library loaded from CDN)
 if($('qrBtn'))$('qrBtn').onclick=function(){var t=$('qrText').value.trim();$('qrOut').innerHTML='';if(!t){$('qrOut').textContent='Enter text or a link first.';return;}if(typeof QRCode==='undefined'){$('qrOut').textContent='QR library could not load. Check your internet and refresh.';return;}new QRCode($('qrOut'),{text:t,width:220,height:220,correctLevel:QRCode.CorrectLevel.M});};
-if($('qrDl'))$('qrDl').onclick=function(){var img=$('qrOut').querySelector('img'),cv=$('qrOut').querySelector('canvas');var a=document.createElement('a');a.href=img&&img.src?img.src:(cv?cv.toDataURL():'');if(a.href){a.download='qr-code.png';a.click();}};
+if($('qrDl'))$('qrDl').onclick=function(){var img=$('qrOut').querySelector('img'),cv=$('qrOut').querySelector('canvas');if(!img&&!cv){$('qrOut').textContent='Generate a QR code first, then download.';return;}var a=document.createElement('a');a.href=img&&img.src?img.src:(cv?cv.toDataURL():'');if(a.href){a.download='qr-code.png';a.click();}};
 // Stopwatch / timer
 var swStart=0,swElapsed=0,swTimer=null;
 function fmt(ms){var s=Math.floor(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')+'.'+Math.floor(ms%1000/100);}
@@ -126,10 +198,10 @@ if($('swStart')){$('swStart').onclick=function(){if(swTimer)return;swStart=Date.
 $('swStop').onclick=function(){clearInterval(swTimer);swTimer=null;};
 $('swReset').onclick=function(){clearInterval(swTimer);swTimer=null;swElapsed=0;$('swDisplay').textContent='00:00.0';};}
 var tmTimer=null;
-if($('tmStart')){$('tmStart').onclick=function(){var total=(+$('tmMin').value||0)*60+(+$('tmSec').value||0);if(total<=0)return;clearInterval(tmTimer);var end=Date.now()+total*1000;tmTimer=setInterval(function(){var left=Math.max(0,end-Date.now());$('tmDisplay').textContent=fmt(left);if(left<=0){clearInterval(tmTimer);$('tmDisplay').textContent='00:00.0 — Time up!';try{var ctx=new (window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator();o.frequency.value=880;o.connect(ctx.destination);o.start();o.stop(ctx.currentTime+0.6);}catch(e){}}},100);};
+if($('tmStart')){$('tmStart').onclick=function(){var total=(+$('tmMin').value||0)*60+(+$('tmSec').value||0);if(total<=0){$('tmDisplay').textContent='Set minutes or seconds first';return;}clearInterval(tmTimer);var end=Date.now()+total*1000;tmTimer=setInterval(function(){var left=Math.max(0,end-Date.now());$('tmDisplay').textContent=fmt(left);if(left<=0){clearInterval(tmTimer);$('tmDisplay').textContent='00:00.0 — Time up!';try{var ctx=new (window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator();o.frequency.value=880;o.connect(ctx.destination);o.start();o.stop(ctx.currentTime+0.6);}catch(e){}}},100);};
 $('tmStop').onclick=function(){clearInterval(tmTimer);};}
 // Random number
-if($('randBtn'))$('randBtn').onclick=function(){var r=randomInt(+$('randMin').value,+$('randMax').value);$('randOut').textContent=r===null?'Maximum must be greater than minimum.':'Random number: '+r;};
+if($('randBtn'))$('randBtn').onclick=function(){var r=randomInt(+$('randMin').value,+$('randMax').value);$('randOut').textContent=r===null?'Enter a valid minimum and maximum (maximum must be equal or greater).':'Random number: '+r;};
 }
 
 // ---- Daily-use tools added 1 Jan 2027 ----
@@ -142,7 +214,7 @@ function calcBasic(a,op,b){a=+a;b=+b;if(op==='+')return a+b;if(op==='-')return a
 if(typeof module!=='undefined'&&module.exports){Object.assign(module.exports,{genHashtags:genHashtags,genCaptions:genCaptions,dateDiff:dateDiff,addDays:addDays,wpm:wpm,calcBasic:calcBasic});}
 if(typeof document!=='undefined'){
 var $2=function(id){return document.getElementById(id);};
-function copy2(t){if(navigator.clipboard)navigator.clipboard.writeText(t);}
+function copy2(t){return window.__robustCopy?window.__robustCopy(t):Promise.resolve(false);}
 // Hashtag generator
 if($2('hashBtn'))$2('hashBtn').onclick=function(){var h=genHashtags($2('hashTopic').value);$2('hashOut').textContent=h.length?h.join(' '):'Enter a topic first, e.g. travel Pakistan';};
 if($2('hashCopy'))$2('hashCopy').onclick=function(){copy2($2('hashOut').textContent);};
@@ -150,37 +222,49 @@ if($2('hashCopy'))$2('hashCopy').onclick=function(){copy2($2('hashOut').textCont
 if($2('capBtn'))$2('capBtn').onclick=function(){$2('capOut').textContent=genCaptions($2('capTopic').value,$2('capMood').value).join('\n\n');};
 if($2('capCopy'))$2('capCopy').onclick=function(){copy2($2('capOut').textContent);};
 // Calculator
-if($2('calcBtn'))$2('calcBtn').onclick=function(){var r=calcBasic($2('calcA').value,$2('calcOp').value,$2('calcB').value);$2('calcOut').textContent=r===null?'Cannot divide by zero.':($2('calcA').value+' '+$2('calcOp').value+' '+$2('calcB').value+' = '+r);};
+if($2('calcBtn'))$2('calcBtn').onclick=function(){if($2('calcA').value===''||$2('calcB').value===''){$2('calcOut').textContent='Enter both numbers first.';return;}var r=calcBasic($2('calcA').value,$2('calcOp').value,$2('calcB').value);$2('calcOut').textContent=r===null?'Cannot divide by zero.':($2('calcA').value+' '+$2('calcOp').value+' '+$2('calcB').value+' = '+r);};
 // Currency converter (live rates, open.er-api.com, no key)
-if($2('curBtn'))$2('curBtn').onclick=function(){var from=$2('curFrom').value,to=$2('curTo').value,amt=+$2('curAmt').value;$2('curOut').textContent='Loading live rate...';fetch('https://open.er-api.com/v6/latest/'+from).then(function(r){return r.json();}).then(function(d){if(d&&d.rates&&d.rates[to]){$2('curOut').textContent=amt+' '+from+' = '+(amt*d.rates[to]).toFixed(2)+' '+to+'\nRate date: '+(d.time_last_update_utc||'today')+' (live market rate, bank rate may differ)';}else{$2('curOut').textContent='Rate not available right now. Try again.';}}).catch(function(){$2('curOut').textContent='Could not load live rate. Check internet and try again.';});};
+if($2('curBtn'))$2('curBtn').onclick=function(){var from=$2('curFrom').value,to=$2('curTo').value,amt=+$2('curAmt').value;if(!(amt>0)){$2('curOut').textContent='Enter an amount above zero.';return;}$2('curOut').textContent='Loading live rate...';fetch('https://open.er-api.com/v6/latest/'+from).then(function(r){return r.json();}).then(function(d){if(d&&d.rates&&d.rates[to]){$2('curOut').textContent=amt+' '+from+' = '+(amt*d.rates[to]).toFixed(2)+' '+to+'\nRate date: '+(d.time_last_update_utc||'today')+' (live market rate, bank rate may differ)';}else{$2('curOut').textContent='Rate not available right now. Try again.';}}).catch(function(){$2('curOut').textContent='Could not load live rate. Check internet and try again.';});};
 // Date calculator
 if($2('dateBtn'))$2('dateBtn').onclick=function(){var r=dateDiff($2('dateA').value,$2('dateB').value);$2('dateOut').textContent=r?('Difference: '+r.days+' days = '+r.weeks+' weeks = '+r.months+' months = '+r.years+' years'):'Enter both dates.';};
-if($2('dateAddBtn'))$2('dateAddBtn').onclick=function(){var r=addDays($2('dateA').value,+$2('dateDays').value);$2('dateOut').textContent=r?('Result date: '+r):'Enter a start date.';};
+if($2('dateAddBtn'))$2('dateAddBtn').onclick=function(){if($2('dateDays').value===''){$2('dateOut').textContent='Enter how many days to add (use minus to subtract).';return;}var r=addDays($2('dateA').value,+$2('dateDays').value);$2('dateOut').textContent=r?('Result date: '+r):'Enter a start date.';};
 // Time zone converter
-if($2('tzBtn'))$2('tzBtn').onclick=function(){try{var d=new Date($2('tzTime').value);var fmt=function(tz){return new Intl.DateTimeFormat('en-GB',{timeZone:tz,dateStyle:'medium',timeStyle:'short'}).format(d);};$2('tzOut').textContent=$2('tzFrom').value+': '+fmt($2('tzFrom').value)+'\n'+$2('tzTo').value+': '+fmt($2('tzTo').value);}catch(e){$2('tzOut').textContent='Enter date/time and choose time zones.';}};
+if($2('tzBtn'))$2('tzBtn').onclick=function(){try{
+ var v=$2('tzTime').value;if(!v)throw new Error('empty');
+ var m=v.match(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/);if(!m)throw new Error('bad');
+ var from=$2('tzFrom').value,to=$2('tzTo').value;
+ // Entered time is wall-clock time in the From zone: find the UTC instant that shows that wall time there.
+ var guess=Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);
+ var parts=new Intl.DateTimeFormat('en-US',{timeZone:from,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(guess));
+ var o={};parts.forEach(function(x){o[x.type]=+x.value;});
+ var shown=Date.UTC(o.year,o.month-1,o.day,o.hour%24,o.minute,o.second);
+ var d=new Date(guess-(shown-guess));
+ var fmt=function(tz){return new Intl.DateTimeFormat('en-GB',{timeZone:tz,dateStyle:'medium',timeStyle:'short'}).format(d);};
+ $2('tzOut').textContent=from+': '+fmt(from)+'\n'+to+': '+fmt(to);
+}catch(e){$2('tzOut').textContent='Enter date/time and choose time zones.';}};
 // Typing speed test
 var typeStart=null;
 if($2('typeText'))$2('typeText').addEventListener('input',function(){if(!typeStart&&this.value.length===1)typeStart=Date.now();var target=$2('typeTarget').textContent,typed=this.value,correct=0;for(var i=0;i<typed.length;i++)if(typed[i]===target[i])correct++;var sec=typeStart?(Date.now()-typeStart)/1000:0;$2('typeOut').textContent='Speed: '+wpm(correct,sec)+' WPM | Accuracy: '+(typed.length?Math.round(correct/typed.length*100):100)+'% | Time: '+sec.toFixed(0)+'s';if(typed.length>=target.length)$2('typeOut').textContent+=' — Finished!';});
 if($2('typeReset'))$2('typeReset').onclick=function(){$2('typeText').value='';typeStart=null;$2('typeOut').textContent='Start typing the text above.';};
 // Resume builder (print / save as PDF)
-if($2('resBtn'))$2('resBtn').onclick=function(){var esc=function(s){return (s||'').replace(/</g,'&lt;');};var html='<html><head><title>Resume</title><style>body{font-family:Arial;margin:40px;color:#17233b}h1{color:#0b1f3a;margin:0}h2{color:#f97316;border-bottom:2px solid #f97316;padding-bottom:4px}</style></head><body><h1>'+esc($2('resName').value)+'</h1><p>'+esc($2('resTitle').value)+'<br>'+esc($2('resContact').value)+'</p><h2>Summary</h2><p>'+esc($2('resSummary').value)+'</p><h2>Experience</h2><p>'+esc($2('resExp').value).replace(/\n/g,'<br>')+'</p><h2>Education</h2><p>'+esc($2('resEdu').value).replace(/\n/g,'<br>')+'</p><h2>Skills</h2><p>'+esc($2('resSkills').value)+'</p></body></html>';var w=window.open('','_blank');w.document.write(html);w.document.close();w.focus();setTimeout(function(){w.print();},400);};
+if($2('resBtn'))$2('resBtn').onclick=function(){var esc=function(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};var html='<html><head><title>Resume</title><style>body{font-family:Arial;margin:40px;color:#17233b}h1{color:#0b1f3a;margin:0}h2{color:#f97316;border-bottom:2px solid #f97316;padding-bottom:4px}</style></head><body><h1>'+esc($2('resName').value)+'</h1><p>'+esc($2('resTitle').value)+'<br>'+esc($2('resContact').value)+'</p><h2>Summary</h2><p>'+esc($2('resSummary').value)+'</p><h2>Experience</h2><p>'+esc($2('resExp').value).replace(/\n/g,'<br>')+'</p><h2>Education</h2><p>'+esc($2('resEdu').value).replace(/\n/g,'<br>')+'</p><h2>Skills</h2><p>'+esc($2('resSkills').value)+'</p></body></html>';if(!$2('resName').value.trim()){alert('Enter your name first.');return;}var w=window.open('','_blank');if(!w){alert('Pop-up blocked. Please allow pop-ups for this site, then try again.');return;}w.document.write(html);w.document.close();w.focus();setTimeout(function(){w.print();},400);};
 // Merge PDF (pdf-lib from CDN, files stay in browser)
-if($2('pdfBtn'))$2('pdfBtn').onclick=function(){var files=$2('pdfFiles').files;if(!files.length){$2('pdfOut').textContent='Choose 2 or more PDF files first.';return;}if(typeof PDFLib==='undefined'){$2('pdfOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfOut').textContent='Merging...';(async function(){try{var merged=await PDFLib.PDFDocument.create();for(var i=0;i<files.length;i++){var bytes=await files[i].arrayBuffer();var doc=await PDFLib.PDFDocument.load(bytes);var pages=await merged.copyPages(doc,doc.getPageIndices());pages.forEach(function(p){merged.addPage(p);});}var out=await merged.save();var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'application/pdf'}));a.download='merged.pdf';a.click();$2('pdfOut').textContent='Done! '+files.length+' PDFs merged and downloaded.';}catch(e){$2('pdfOut').textContent='Could not merge. Make sure files are valid PDFs.';}})();};
+if($2('pdfBtn'))$2('pdfBtn').onclick=function(){var files=$2('pdfFiles').files;if(files.length<2){$2('pdfOut').textContent='Choose 2 or more PDF files first.';return;}if(typeof PDFLib==='undefined'){$2('pdfOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfOut').textContent='Merging...';(async function(){try{var merged=await PDFLib.PDFDocument.create();for(var i=0;i<files.length;i++){var bytes=await files[i].arrayBuffer();var doc=await PDFLib.PDFDocument.load(bytes);var pages=await merged.copyPages(doc,doc.getPageIndices());pages.forEach(function(p){merged.addPage(p);});}var out=await merged.save();var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'application/pdf'}));a.download='merged.pdf';a.click();$2('pdfOut').textContent='Done! '+files.length+' PDFs merged and downloaded.';}catch(e){$2('pdfOut').textContent='Could not merge. Make sure files are valid PDFs.';}})();};
 // PDF to text (pdf.js from CDN, honest: text only, layout not kept)
 if($2('pdfTxtBtn'))$2('pdfTxtBtn').onclick=function(){var f=$2('pdfTxtFile').files[0];if(!f){$2('pdfTxtOut').textContent='Choose a PDF file first.';return;}if(typeof pdfjsLib==='undefined'){$2('pdfTxtOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfTxtOut').textContent='Reading PDF...';f.arrayBuffer().then(function(buf){return pdfjsLib.getDocument({data:buf}).promise;}).then(async function(pdf){var text='';for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i);var tc=await page.getTextContent();text+=tc.items.map(function(it){return it.str;}).join(' ')+'\n\n';}$2('pdfTxtArea').value=text;$2('pdfTxtOut').textContent='Text extracted from '+pdf.numPages+' page(s). Copy or download below.';}).catch(function(){$2('pdfTxtOut').textContent='Could not read this PDF.';});};
-if($2('pdfTxtDl'))$2('pdfTxtDl').onclick=function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$2('pdfTxtArea').value],{type:'application/msword'}));a.download='pdf-text.doc';a.click();};
+if($2('pdfTxtDl'))$2('pdfTxtDl').onclick=function(){if(!$2('pdfTxtArea').value.trim()){$2('pdfTxtOut').textContent='Extract text from a PDF first, then download.';return;}var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$2('pdfTxtArea').value],{type:'application/msword'}));a.download='pdf-text.doc';a.click();};
 if($2('pdfTxtCopy'))$2('pdfTxtCopy').onclick=function(){copy2($2('pdfTxtArea').value);};
 }
 
 // ===== Extra daily tools (added 1 Jan 2027) — all run in the browser =====
 function nRoman(n){if(!(n>0&&n<4000))return null;var t=[[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']],o='';t.forEach(function(p){while(n>=p[0]){o+=p[1];n-=p[0];}});return o;}
 function nFromRoman(s){var m={I:1,V:5,X:10,L:50,C:100,D:500,M:1000},o=0;s=(s||'').toUpperCase().trim();if(!/^[IVXLCDM]+$/.test(s))return null;for(var i=0;i<s.length;i++){var c=m[s[i]],nx=m[s[i+1]]||0;o+=c<nx?-c:c;}return nRoman(o)===s?o:null;}
-function nNumWords(n){n=Math.floor(Math.abs(+n));if(isNaN(n))return '';if(n===0)return 'Zero';var a=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],b=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+function nNumWords(n){var num=+n;if(isNaN(num))return '';var neg=num<0;n=Math.floor(Math.abs(num));var dec=(''+Math.abs(num)).split('.')[1];if(n===0&&!dec)return 'Zero';var a=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],b=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
 function two(x){return x<20?a[x]:b[Math.floor(x/10)]+(x%10?' '+a[x%10]:'');}
 function three(x){return (Math.floor(x/100)?a[Math.floor(x/100)]+' Hundred'+(x%100?' ':''):'')+(x%100?two(x%100):'');}
 var scales=[[1e9,'Billion'],[1e6,'Million'],[1e3,'Thousand']],o='';
 scales.forEach(function(s){var q=Math.floor(n/s[0]);if(q){o+=three(q)+' '+s[1]+' ';n%=s[0];}});
-if(n)o+=three(n);return o.trim();}
+if(n)o+=three(n);var out=(neg?'Minus ':'')+(o.trim()||'Zero');if(dec)out+=' point '+dec.split('').map(function(d){return a[+d]||'Zero';}).join(' ');return out;}
 function nLeap(y){return (y%4===0&&y%100!==0)||y%400===0;}
 function nLove(a,b){a=(a||'').trim().toLowerCase();b=(b||'').trim().toLowerCase();if(!a||!b)return null;var s=a+b,h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%100000;return 40+(h%61);}
 function nZakat(cash,gold,biz,debt){var total=Math.max(0,(+cash||0)+(+gold||0)+(+biz||0)-(+debt||0));return{total:total,zakat:total*0.025};}
@@ -191,8 +275,8 @@ function nSci(expr){var e=(''+expr).toLowerCase().replace(/\^/g,'**').replace(/\
  if(/[^0-9+\-*/().%\sMathPIsqrtincostanlogabeEflr]/.test(e))throw new Error('bad');
  var v=Function('"use strict";return('+e+')')();if(typeof v!=='number'||!isFinite(v))throw new Error('bad');return v;}
 function nParsePages(str,count){var out=[];(str||'').split(',').forEach(function(p){p=p.trim();var m=p.match(/^(\d+)\s*-\s*(\d+)$/);
- if(m){for(var i=+m[1];i<=+m[2];i++)if(i>=1&&i<=count)out.push(i-1);}
- else if(/^\d+$/.test(p)){var i=+p;if(i>=1&&i<=count)out.push(i-1);}});return out;}
+ if(m){var a=Math.min(+m[1],+m[2]),b=Math.max(+m[1],+m[2]);for(var i=a;i<=b;i++)if(i>=1&&i<=count&&out.indexOf(i-1)<0)out.push(i-1);}
+ else if(/^\d+$/.test(p)){var i=+p;if(i>=1&&i<=count&&out.indexOf(i-1)<0)out.push(i-1);}});return out;}
 function nUsernames(name){name=(name||'user').toLowerCase().replace(/[^a-z0-9]/g,'')||'user';
  var suf=['official','daily','world','hub','zone','786','pk','the','real','mr','its','pro','life','vibes','x','07','01','2027','creative','digital'];
  return suf.map(function(s,i){return i%3===0?name+'.'+s:i%3===1?name+'_'+s:s+name;});}
@@ -202,24 +286,28 @@ if(typeof module!=='undefined'&&module.exports){Object.assign(module.exports,{nR
 
 if(typeof document!=='undefined'){
 var G=function(id){return document.getElementById(id);};
-function nCopy(t){if(navigator.clipboard)navigator.clipboard.writeText(t);}
+function nCopy(t){return window.__robustCopy?window.__robustCopy(t):Promise.resolve(false);}
 function nDl(name,blob){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},4000);}
 function nMoney(n){return (+n).toLocaleString(undefined,{maximumFractionDigits:2});}
-function nPrint(title,body){var w=window.open('','_blank');w.document.write('<html><head><title>'+title+'</title><style>body{font-family:Arial;padding:40px;color:#17233b}h1{color:#0b1f3a}table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:10px;text-align:left}.tot{font-size:20px;font-weight:bold}</style></head><body>'+body+'<script>window.onload=function(){window.print()}<\/script></body></html>');w.document.close();}
-function nEsc(s){return (''+(s||'')).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+function nPrint(title,body){var w=window.open('','_blank');if(!w){alert('Pop-up blocked. Please allow pop-ups for this site, then try again.');return;}w.document.write('<html><head><title>'+title+'</title><style>body{font-family:Arial;padding:40px;color:#17233b}h1{color:#0b1f3a}table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:10px;text-align:left}.tot{font-size:20px;font-weight:bold}</style></head><body>'+body+'<script>window.onload=function(){window.print()}<\/script></body></html>');w.document.close();}
+function nEsc(s){return (''+(s||'')).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 
 // JPG/PNG converter
 if(G('nJpBtn'))G('nJpBtn').onclick=function(){var f=G('nJpFile').files[0];if(!f){G('nJpOut').textContent='Choose an image first.';return;}
  var img=new Image();img.onload=function(){var c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;var x=c.getContext('2d');
  if(G('nJpFmt').value==='image/jpeg'){x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);}x.drawImage(img,0,0);
  c.toBlob(function(b){var ext=G('nJpFmt').value.split('/')[1].replace('jpeg','jpg');nDl('converted.'+ext,b);G('nJpOut').textContent='Done! Downloaded as '+ext.toUpperCase()+'.';},G('nJpFmt').value,0.92);};
- img.src=URL.createObjectURL(f);};
+ img.onerror=function(){G('nJpOut').textContent='Could not read this image. Try a JPG or PNG file.';};img.src=URL.createObjectURL(f);};
 // Image to PDF
 if(G('nImgPdfBtn'))G('nImgPdfBtn').onclick=async function(){var files=G('nImgPdfFiles').files;if(!files.length){G('nImgPdfOut').textContent='Choose images first.';return;}
  if(typeof PDFLib==='undefined'){G('nImgPdfOut').textContent='PDF library could not load. Check internet and refresh.';return;}
  G('nImgPdfOut').textContent='Making PDF...';try{var doc=await PDFLib.PDFDocument.create();
- for(var i=0;i<files.length;i++){var bmp=await createImageBitmap(files[i]);var c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;
-  c.getContext('2d').drawImage(bmp,0,0);var jpg=await new Promise(function(r){c.toBlob(function(b){b.arrayBuffer().then(r);},'image/jpeg',0.9);});
+ for(var i=0;i<files.length;i++){var bmp;
+  if(window.createImageBitmap){bmp=await createImageBitmap(files[i]);}
+  else{bmp=await new Promise(function(res,rej){var im=new Image();im.onload=function(){res(im);};im.onerror=rej;im.src=URL.createObjectURL(files[i]);});}
+  var bw=bmp.width||bmp.naturalWidth,bh=bmp.height||bmp.naturalHeight;
+  var c=document.createElement('canvas');c.width=bw;c.height=bh;
+  var cx2=c.getContext('2d');cx2.fillStyle='#ffffff';cx2.fillRect(0,0,bw,bh);cx2.drawImage(bmp,0,0);var jpg=await new Promise(function(r){c.toBlob(function(b){b.arrayBuffer().then(r);},'image/jpeg',0.9);});
   var emb=await doc.embedJpg(jpg);var page=doc.addPage([595,842]);var sc=Math.min(555/emb.width,802/emb.height);
   page.drawImage(emb,{x:(595-emb.width*sc)/2,y:(842-emb.height*sc)/2,width:emb.width*sc,height:emb.height*sc});}
  nDl('images.pdf',new Blob([await doc.save()],{type:'application/pdf'}));G('nImgPdfOut').textContent='Done! '+files.length+' image(s) saved as PDF.';
@@ -245,11 +333,13 @@ if(G('nWpBtn'))G('nWpBtn').onclick=async function(){var text=G('nWpText').value.
  if(typeof PDFLib==='undefined'){G('nWpOut').textContent='PDF library could not load.';return;}
  try{var doc=await PDFLib.PDFDocument.create();var font=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
  var lines=[];text.split(/\n/).forEach(function(para){var words=para.split(/\s+/),line='';
-  words.forEach(function(w){if(font.widthOfTextAtSize(line+' '+w,12)>515){lines.push(line);line=w;}else line=line?line+' '+w:w;});lines.push(line);});
+  words.forEach(function(w){
+   while(font.widthOfTextAtSize(w,12)>515){var cut=w.length;while(cut>1&&font.widthOfTextAtSize(w.slice(0,cut),12)>515)cut--;if(line){lines.push(line);line='';}lines.push(w.slice(0,cut));w=w.slice(cut);}
+   if(font.widthOfTextAtSize(line+' '+w,12)>515){lines.push(line);line=w;}else line=line?line+' '+w:w;});lines.push(line);});
  var page=doc.addPage([595,842]),y=790;
  lines.forEach(function(l){if(y<50){page=doc.addPage([595,842]);y=790;}
   page.drawText(l.replace(/[^\x20-\x7E]/g,'?'),{x:40,y:y,size:12,font:font});y-=18;});
- nDl('document.pdf',new Blob([await doc.save()],{type:'application/pdf'}));G('nWpOut').textContent='Done! PDF downloaded (text only, layout not kept).';
+ nDl('document.pdf',new Blob([await doc.save()],{type:'application/pdf'}));G('nWpOut').textContent='Done! PDF downloaded (text only, layout not kept).'+(/[^\x00-\x7F]/.test(text)?' Note: Urdu/Arabic and other non-English letters cannot be shown in this simple PDF and appear as ?.':'');
  }catch(e){G('nWpOut').textContent='Could not make the PDF.';}};
 // Excel <-> CSV
 if(G('nXlBtn'))G('nXlBtn').onclick=async function(){var f=G('nXlFile').files[0];if(!f){G('nXlOut').textContent='Choose a file first.';return;}
@@ -261,14 +351,17 @@ if(G('nXlBtn'))G('nXlBtn').onclick=async function(){var f=G('nXlFile').files[0];
 // Text to speech
 if(G('nTtsBtn'))G('nTtsBtn').onclick=function(){var t=G('nTtsText').value.trim();if(!t){G('nTtsOut').textContent='Type some text first.';return;}
  if(!window.speechSynthesis){G('nTtsOut').textContent='Speech is not supported in this browser.';return;}
- speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.rate=+G('nTtsRate').value||1;speechSynthesis.speak(u);G('nTtsOut').textContent='Speaking...';};
+ speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.rate=+G('nTtsRate').value||1;
+ u.lang=/[\u0600-\u06FF]/.test(t)?'ur-PK':/[\u0900-\u097F]/.test(t)?'hi-IN':'en-US';
+ try{var vs=speechSynthesis.getVoices(),v=vs.filter(function(x){return x.lang&&x.lang.toLowerCase().indexOf(u.lang.slice(0,2))===0;})[0];if(v)u.voice=v;}catch(e){}
+ speechSynthesis.speak(u);G('nTtsOut').textContent='Speaking...';};
 if(G('nTtsStop'))G('nTtsStop').onclick=function(){if(window.speechSynthesis)speechSynthesis.cancel();};
 // Speech to text
 var nRec=null;
 if(G('nSttBtn'))G('nSttBtn').onclick=function(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){G('nSttOut').textContent='Speech recognition is not supported in this browser. Please use Chrome.';return;}
  if(nRec){nRec.stop();nRec=null;this.textContent='🎙️ Start Listening';return;}
- nRec=new SR();nRec.lang='en-US';nRec.interimResults=true;nRec.continuous=true;
+ nRec=new SR();nRec.lang=(G('nSttLang')&&G('nSttLang').value)||'en-US';nRec.interimResults=true;nRec.continuous=true;
  nRec.onresult=function(e){var t='';for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';G('nSttText').value=t.trim();};
  nRec.onerror=function(){G('nSttOut').textContent='Microphone error. Please allow microphone permission.';};
  nRec.onend=function(){nRec=null;G('nSttBtn').textContent='🎙️ Start Listening';};
@@ -280,24 +373,24 @@ if(G('nUnCopy'))G('nUnCopy').onclick=function(){nCopy(G('nUnOut').textContent);}
 if(G('nBnBtn'))G('nBnBtn').onclick=function(){var n=nBizNames(G('nBnKey').value);G('nBnOut').textContent=n.length?n.join('\n'):'Type a keyword first.';};
 if(G('nBnCopy'))G('nBnCopy').onclick=function(){nCopy(G('nBnOut').textContent);};
 // Invoice / receipt
-if(G('nInvBtn'))G('nInvBtn').onclick=function(){var rows=G('nInvItems').value.split(/\n/).filter(Boolean),total=0,trs='';
+if(G('nInvBtn'))G('nInvBtn').onclick=function(){var rows=G('nInvItems').value.split(/\n/).filter(Boolean),total=0,trs='';if(!rows.length){G('nInvOut').textContent='Add at least one item first (Item, Qty, Price per line).';return;}
  rows.forEach(function(r){var p=r.split(',');var name=(p[0]||'').trim(),qty=+p[1]||1,price=+p[2]||0;total+=qty*price;
   trs+='<tr><td>'+nEsc(name)+'</td><td>'+qty+'</td><td>'+nMoney(price)+'</td><td>'+nMoney(qty*price)+'</td></tr>';});
  G('nInvOut').textContent='Invoice total: '+nMoney(total);
  nPrint('Invoice','<h1>INVOICE #'+nEsc(G('nInvNo').value)+'</h1><p><b>From:</b> '+nEsc(G('nInvFrom').value)+'<br><b>Bill to:</b> '+nEsc(G('nInvTo').value)+'<br><b>Date:</b> '+new Date().toLocaleDateString()+'</p><table><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr>'+trs+'</table><p class="tot">Total: '+nMoney(total)+'</p>');};
-if(G('nRcBtn'))G('nRcBtn').onclick=function(){var amt=+G('nRcAmt').value||0;
+if(G('nRcBtn'))G('nRcBtn').onclick=function(){var amt=+G('nRcAmt').value||0;if(!(amt>0)){G('nRcOut').textContent='Enter the received amount first.';return;}
  G('nRcOut').textContent='Receipt for '+nMoney(amt)+' ready.';
  nPrint('Receipt','<h1>PAYMENT RECEIPT</h1><p><b>Date:</b> '+new Date().toLocaleDateString()+'</p><p>Received from <b>'+nEsc(G('nRcFrom').value)+'</b></p><p class="tot">Amount: '+nMoney(amt)+'</p><p>For: '+nEsc(G('nRcFor').value)+'</p><p>In words: '+nNumWords(amt)+' only</p><br><br><p>Signature: __________________</p>');};
 // Signature
 function nSigUpd(){var p=G('nSigPrev');if(p){p.textContent=G('nSigName').value||'Your Signature';p.style.fontFamily=G('nSigStyle').value;}}
 if(G('nSigName')){G('nSigName').addEventListener('input',nSigUpd);G('nSigStyle').addEventListener('change',nSigUpd);}
-if(G('nSigBtn'))G('nSigBtn').onclick=function(){var c=document.createElement('canvas');c.width=900;c.height=260;var x=c.getContext('2d');
+if(G('nSigBtn'))G('nSigBtn').onclick=function(){if(!G('nSigName').value.trim()){alert('Type your name first.');G('nSigName').focus();return;}var c=document.createElement('canvas');c.width=900;c.height=260;var x=c.getContext('2d');
  x.font='90px '+G('nSigStyle').value;x.fillStyle='#17233b';x.textAlign='center';x.fillText(G('nSigName').value||'Signature',450,160);
  c.toBlob(function(b){nDl('signature.png',b);},'image/png');};
 // Favicon
 if(G('nFavBtn'))G('nFavBtn').onclick=function(){var c=document.createElement('canvas');c.width=c.height=64;var x=c.getContext('2d');
- x.fillStyle=G('nFavBg').value;x.beginPath();x.roundRect(0,0,64,64,14);x.fill();
- x.fillStyle='#fff';x.font='bold 38px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText(G('nFavText').value||'S',32,34);
+ x.fillStyle=G('nFavBg').value;x.beginPath();if(x.roundRect)x.roundRect(0,0,64,64,14);else x.rect(0,0,64,64);x.fill();
+ x.fillStyle='#fff';x.font='bold 38px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText((G('nFavText').value||'S').slice(0,2),32,34);
  c.toBlob(function(b){nDl('favicon.png',b);G('nFavOut').textContent='Done! favicon.png downloaded.';},'image/png');};
 // Developer generators
 if(G('nMtBtn'))G('nMtBtn').onclick=function(){var t=nEsc(G('nMtTitle').value),d=nEsc(G('nMtDesc').value),u=nEsc(G('nMtUrl').value);
@@ -358,12 +451,12 @@ if(G('nLoveBtn'))G('nLoveBtn').onclick=function(){var v=nLove(G('nLoveA').value,
 // Calculators
 if(G('nZakBtn'))G('nZakBtn').onclick=function(){var r=nZakat(G('nZakCash').value,G('nZakGold').value,G('nZakBiz').value,G('nZakDebt').value);
  G('nZakOut').textContent='Total zakatable wealth: '+nMoney(r.total)+'\nZakat (2.5%): '+nMoney(r.zakat);};
-if(G('nSalBtn'))G('nSalBtn').onclick=function(){var m=+G('nSalAmt').value||0,d=+G('nSalDays').value||26,h=+G('nSalHrs').value||8;
+if(G('nSalBtn'))G('nSalBtn').onclick=function(){var m=+G('nSalAmt').value||0,d=+G('nSalDays').value||26,h=+G('nSalHrs').value||8;if(!(m>0)||d<=0||h<=0){G('nSalOut').textContent='Enter salary, working days and hours above zero.';return;}
  G('nSalOut').textContent='Yearly: '+nMoney(m*12)+'\nMonthly: '+nMoney(m)+'\nWeekly: '+nMoney(m*12/52)+'\nDaily: '+nMoney(m/d)+'\nHourly: '+nMoney(m/d/h);};
-if(G('nDisBtn'))G('nDisBtn').onclick=function(){var r=nDiscount(+G('nDisPrice').value||0,+G('nDisPct').value||0);
+if(G('nDisBtn'))G('nDisBtn').onclick=function(){var pr=+G('nDisPrice').value||0,pc=+G('nDisPct').value||0;if(!(pr>0)||pc<0||pc>100){G('nDisOut').textContent='Enter a price above zero and discount between 0 and 100%.';return;}var r=nDiscount(pr,pc);
  G('nDisOut').textContent='Sale price: '+nMoney(r.sale)+'\nYou save: '+nMoney(r.save);};
-if(G('nGpaBtn'))G('nGpaBtn').onclick=function(){var rows=G('nGpaRows').value.split(/\n/).filter(Boolean).map(function(r){var p=r.split(',');return[+p[0]||0,+p[1]||0];});
- var g=nGPA(rows);G('nGpaOut').textContent=g===null?'Enter grade points and credit hours, e.g. 4.0, 3':'Your GPA: '+g.toFixed(2);};
+if(G('nGpaBtn'))G('nGpaBtn').onclick=function(){var gradeMap={A:4,'A-':3.7,'B+':3.3,B:3,'B-':2.7,'C+':2.3,C:2,'C-':1.7,'D+':1.3,D:1,F:0};var rows=G('nGpaRows').value.split(/\n/).filter(Boolean).map(function(r){var p=r.split(',');var g=(p[0]||'').trim().toUpperCase();return[gradeMap[g]!==undefined?gradeMap[g]:(+p[0]||0),+p[1]||0];});
+ var g=nGPA(rows);G('nGpaOut').textContent=g===null?'Enter grade and credit hours per line, e.g. A, 3 or 4.0, 3':'Your GPA: '+g.toFixed(2);};
 if(G('nSciBtn'))G('nSciBtn').onclick=function(){try{G('nSciOut').textContent='= '+nSci(G('nSciExpr').value);}catch(e){G('nSciOut').textContent='Invalid expression. Try: sqrt(144) + 2^3';}};
 if(G('nBinDec'))G('nBinDec').onclick=function(){var v=parseInt(G('nBinVal').value,10);G('nBinOut').textContent=isNaN(v)?'Enter a decimal number.':v+' in binary = '+v.toString(2);};
 if(G('nBinBin'))G('nBinBin').onclick=function(){var v=G('nBinVal').value.trim();G('nBinOut').textContent=/^[01]+$/.test(v)?v+' in decimal = '+parseInt(v,2):'Enter a binary number (only 0 and 1).';};
@@ -395,10 +488,10 @@ if(G('nReactBtn'))G('nReactBtn').onclick=function(){var b=this;
  else if(nReactState==='go'){var ms=Date.now()-nReactT0;nReactState='done';b.style.background='#0b1f3a';b.textContent='Click to try again';
   G('nReactOut').textContent='Your reaction time: '+ms+' ms'+(ms<200?' — very fast! ⚡':ms<300?' — good!':' — keep practicing!');}};
 // Text extras
-if(G('nRepBtn'))G('nRepBtn').onclick=function(){var n=Math.min(1000,Math.max(1,+G('nRepN').value||1));
+if(G('nRepBtn'))G('nRepBtn').onclick=function(){if(!G('nRepText').value){G('nRepOut').textContent='Type the text to repeat first.';return;}var n=Math.min(1000,Math.max(1,+G('nRepN').value||1));
  G('nRepOut').textContent=Array(n).fill(G('nRepText').value).join(' ');};
 if(G('nRepCopy'))G('nRepCopy').onclick=function(){nCopy(G('nRepOut').textContent);};
-if(G('nRevBtn'))G('nRevBtn').onclick=function(){G('nRevOut').textContent=G('nRevText').value.split('').reverse().join('');};
+if(G('nRevBtn'))G('nRevBtn').onclick=function(){G('nRevOut').textContent=Array.from(G('nRevText').value).reverse().join('');};
 if(G('nRevCopy'))G('nRevCopy').onclick=function(){nCopy(G('nRevOut').textContent);};
 }
 
@@ -416,8 +509,8 @@ if(typeof module!=='undefined'&&module.exports){Object.assign(module.exports,{oH
 
 if(typeof document!=='undefined'){
 var O=function(id){return document.getElementById(id);};
-function oEsc(s){return (''+(s||'')).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
-function oCopy(t){if(navigator.clipboard)navigator.clipboard.writeText(t);}
+function oEsc(s){return (''+(s||'')).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function oCopy(t){return window.__robustCopy?window.__robustCopy(t):Promise.resolve(false);}
 function oDl(name,blob){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},4000);}
 function oMoney(n){return (+n).toLocaleString(undefined,{maximumFractionDigits:2});}
 function oPrint(title,body){var w=window.open('','_blank');if(!w)return;
@@ -426,14 +519,14 @@ function oLines(v){return (v||'').split(/\n/).map(function(s){return s.trim();})
 function oToday(){return new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});}
 
 // Meeting agenda
-if(O('oAgBtn'))O('oAgBtn').onclick=function(){var items=oLines(O('oAgItems').value);
+if(O('oAgBtn'))O('oAgBtn').onclick=function(){var items=oLines(O('oAgItems').value);if(!O('oAgTitle').value.trim()&&!items.length){O('oAgOut').textContent='Enter a meeting title and agenda items first.';return;}
  var txt='MEETING AGENDA\n'+O('oAgTitle').value+'\nDate: '+O('oAgDate').value+'  Time: '+O('oAgTime').value+'\nAttendees: '+O('oAgPeople').value+'\n\n'+
  items.map(function(x,i){return (i+1)+'. '+x;}).join('\n')+'\n\nPlease come prepared. Thank you.';
  O('oAgOut').textContent=txt;};
 if(O('oAgCopy'))O('oAgCopy').onclick=function(){oCopy(O('oAgOut').textContent);};
 if(O('oAgPrint'))O('oAgPrint').onclick=function(){oPrint('Meeting Agenda','<h1>Meeting Agenda</h1><pre style="font-family:Arial;white-space:pre-wrap">'+oEsc(O('oAgOut').textContent)+'</pre>');};
 // Meeting minutes
-if(O('oMinBtn'))O('oMinBtn').onclick=function(){
+if(O('oMinBtn'))O('oMinBtn').onclick=function(){if(!O('oMinTitle').value.trim()&&!O('oMinDiscuss').value.trim()){O('oMinOut').textContent='Enter a meeting title and discussion notes first.';return;}
  var txt='MEETING MINUTES\n'+O('oMinTitle').value+'\nDate: '+O('oMinDate').value+'\nAttendees: '+O('oMinPeople').value+
  '\n\nDiscussion:\n'+O('oMinDiscuss').value+'\n\nDecisions:\n'+oLines(O('oMinDecide').value).map(function(x){return '- '+x;}).join('\n')+
  '\n\nAction items:\n'+oLines(O('oMinActions').value).map(function(x){return '- '+x;}).join('\n');
@@ -455,7 +548,7 @@ if(O('oLvBtn'))O('oLvBtn').onclick=function(){var r=oLeave(O('oLvTotal').value,O
  var wd=oWorkDays(O('oLvFrom').value,O('oLvTo').value);
  O('oLvOut').textContent='Leave balance remaining: '+r.balance+' day(s)'+(wd!==null?'\nWorking days in selected leave dates: '+wd+' (weekends excluded)':'');};
 // Business letter
-if(O('oBlBtn'))O('oBlBtn').onclick=function(){
+if(O('oBlBtn'))O('oBlBtn').onclick=function(){if(!O('oBlSubject').value.trim()&&!O('oBlBody').value.trim()){O('oBlOut').textContent='Enter a subject and letter body first.';return;}
  var txt=O('oBlFrom').value+'\n'+oToday()+'\n\nTo: '+O('oBlTo').value+'\nSubject: '+O('oBlSubject').value+'\n\nDear '+O('oBlDear').value+',\n\n'+O('oBlBody').value+'\n\nKind regards,\n'+O('oBlFrom').value;
  O('oBlOut').textContent=txt;};
 if(O('oBlCopy'))O('oBlCopy').onclick=function(){oCopy(O('oBlOut').textContent);};
@@ -469,7 +562,7 @@ if(O('oEsBtn'))O('oEsBtn').onclick=function(){
  O('oEsPlain').textContent=name+'\n'+title+(comp?' | '+comp:'')+'\n'+phone+'  '+email+'\n'+web;};
 if(O('oEsCopy'))O('oEsCopy').onclick=function(){oCopy(O('oEsOut').textContent);};
 // Cover letter
-if(O('oClBtn'))O('oClBtn').onclick=function(){
+if(O('oClBtn'))O('oClBtn').onclick=function(){if(!O('oClJob').value.trim()||!O('oClCompany').value.trim()){O('oClOut').textContent='Enter the job title and company name first.';return;}
  var txt='Dear Hiring Manager,\n\nI am writing to apply for the position of '+O('oClJob').value+' at '+O('oClCompany').value+
  '. With experience in '+O('oClSkills').value+', I believe I can contribute positively to your team.\n\n'+O('oClBody').value+
  '\n\nI would welcome the opportunity to discuss how my skills fit your needs. Thank you for your time and consideration.\n\nKind regards,\n'+O('oClName').value+'\n'+O('oClContact').value;
@@ -477,14 +570,14 @@ if(O('oClBtn'))O('oClBtn').onclick=function(){
 if(O('oClCopy'))O('oClCopy').onclick=function(){oCopy(O('oClOut').textContent);};
 if(O('oClPrint'))O('oClPrint').onclick=function(){oPrint('Cover Letter','<pre style="font-family:Arial;white-space:pre-wrap;font-size:16px">'+oEsc(O('oClOut').textContent)+'</pre>');};
 // Resignation letter
-if(O('oRlBtn'))O('oRlBtn').onclick=function(){
+if(O('oRlBtn'))O('oRlBtn').onclick=function(){if(!O('oRlManager').value.trim()||!O('oRlJob').value.trim()){O('oRlOut').textContent='Enter your manager name and job title first.';return;}
  var txt=oToday()+'\n\nDear '+O('oRlManager').value+',\n\nPlease accept this letter as formal notice of my resignation from my position as '+O('oRlJob').value+
  ' at '+O('oRlCompany').value+'. My last working day will be '+O('oRlDate').value+'.\n\nThank you for the opportunities for professional and personal development that you have provided me. I appreciate the support of the team and will do my best to hand over my duties smoothly.\n\nKind regards,\n'+O('oRlName').value;
  O('oRlOut').textContent=txt;};
 if(O('oRlCopy'))O('oRlCopy').onclick=function(){oCopy(O('oRlOut').textContent);};
 if(O('oRlPrint'))O('oRlPrint').onclick=function(){oPrint('Resignation Letter','<pre style="font-family:Arial;white-space:pre-wrap;font-size:16px">'+oEsc(O('oRlOut').textContent)+'</pre>');};
 // Salary slip
-if(O('oSsBtn'))O('oSsBtn').onclick=function(){var basic=+O('oSsBasic').value||0,allow=+O('oSsAllow').value||0,ded=+O('oSsDeduct').value||0;
+if(O('oSsBtn'))O('oSsBtn').onclick=function(){var basic=+O('oSsBasic').value||0,allow=+O('oSsAllow').value||0,ded=+O('oSsDeduct').value||0;if(!(basic>0)){O('oSsOut').textContent='Enter the basic salary first.';return;}
  var r=oSalarySlip(basic,allow,ded);
  O('oSsOut').textContent='Gross salary: '+oMoney(r.gross)+'\nNet salary: '+oMoney(r.net);
  oPrint('Salary Slip','<h1>Salary Slip — '+oEsc(O('oSsMonth').value)+'</h1><p><b>Company:</b> '+oEsc(O('oSsCompany').value)+'<br><b>Employee:</b> '+oEsc(O('oSsName').value)+'</p>'+
@@ -492,7 +585,7 @@ if(O('oSsBtn'))O('oSsBtn').onclick=function(){var basic=+O('oSsBasic').value||0,
  '<tr><td>Deductions</td><td>- '+oMoney(ded)+'</td></tr><tr><td><b>Net salary</b></td><td><b>'+oMoney(r.net)+'</b></td></tr></table>'+
  '<p>Amount in words: '+((typeof nNumWords==='function')?nNumWords(r.net):r.net)+' only</p><br><p>Signature: __________________</p>');};
 // Attendance sheet
-if(O('oAtBtn'))O('oAtBtn').onclick=function(){var names=oLines(O('oAtNames').value),month=O('oAtMonth').value;
+if(O('oAtBtn'))O('oAtBtn').onclick=function(){var names=oLines(O('oAtNames').value),month=O('oAtMonth').value;if(!names.length){O('oAtOut').textContent='Add at least one name first.';return;}if(!month){var now=new Date();month=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');O('oAtMonth').value=month;}
  var parts=month.split('-'),days=parts.length===2?new Date(+parts[0],+parts[1],0).getDate():31;
  var head='<tr><th>Name</th>';for(var d=1;d<=days;d++)head+='<th>'+d+'</th>';head+='</tr>';
  var rows=names.map(function(n){var r='<tr><td>'+oEsc(n)+'</td>';for(var i=0;i<days;i++)r+='<td></td>';return r+'</tr>';}).join('');
@@ -518,12 +611,12 @@ function oTodoRender(){var list=O('oTdList');if(!list)return;var items=oTodoLoad
  list.innerHTML=items.map(function(t,i){return '<div style="padding:8px 0;border-bottom:1px solid #e2e8f0"><label style="display:inline;font-weight:400;margin:0"><input type="checkbox" data-td="'+i+'" '+(t.done?'checked':'')+' style="width:auto"> <span style="'+(t.done?'text-decoration:line-through;color:#94a3b8':'')+'">'+oEsc(t.text)+'</span></label> <button type="button" data-tddel="'+i+'" style="float:right">✕</button></div>';}).join('')||'<p>No tasks yet. Add your first task above.</p>';
  list.querySelectorAll('[data-td]').forEach(function(c){c.onchange=function(){var it=oTodoLoad();it[+c.dataset.td].done=c.checked;localStorage.setItem('sdt-todo',JSON.stringify(it));oTodoRender();};});
  list.querySelectorAll('[data-tddel]').forEach(function(b){b.onclick=function(){var it=oTodoLoad();it.splice(+b.dataset.tddel,1);localStorage.setItem('sdt-todo',JSON.stringify(it));oTodoRender();};});}
-if(O('oTdBtn')){O('oTdBtn').onclick=function(){var v=O('oTdText').value.trim();if(!v)return;
+if(O('oTdBtn')){O('oTdText').addEventListener('keydown',function(e){if(e.key==='Enter')O('oTdBtn').click();});O('oTdBtn').onclick=function(){var v=O('oTdText').value.trim();if(!v)return;
  var it=oTodoLoad();it.push({text:v,done:false});localStorage.setItem('sdt-todo',JSON.stringify(it));O('oTdText').value='';oTodoRender();};oTodoRender();}
 // Notes (saved in this browser only)
 if(O('oNtText')){try{O('oNtText').value=localStorage.getItem('sdt-notes')||'';}catch(e){}
- O('oNtText').addEventListener('input',function(){try{localStorage.setItem('sdt-notes',this.value);O('oNtOut').textContent='Saved in this browser.';}catch(e){}});}
-if(O('oNtDl'))O('oNtDl').onclick=function(){oDl('notes.txt',new Blob([O('oNtText').value],{type:'text/plain'}));};
+ O('oNtText').addEventListener('input',function(){try{localStorage.setItem('sdt-notes',this.value);O('oNtOut').textContent='Saved in this browser. Words: '+countWords(this.value)+' | Characters: '+this.value.length;}catch(e){}});}
+if(O('oNtDl'))O('oNtDl').onclick=function(){if(!O('oNtText').value.trim()){O('oNtOut').textContent='Write something first, then download.';return;}oDl('notes.txt',new Blob([O('oNtText').value],{type:'text/plain'}));};
 if(O('oNtCopy'))O('oNtCopy').onclick=function(){oCopy(O('oNtText').value);};
 // Calendar generator
 if(O('oCalBtn'))O('oCalBtn').onclick=function(){var y=+O('oCalYear').value||2027,m=+O('oCalMonth').value||1;
@@ -538,9 +631,9 @@ if(O('oCalBtn'))O('oCalBtn').onclick=function(){var y=+O('oCalYear').value||2027
 if(O('oBcBtn'))O('oBcBtn').onclick=function(){var v=O('oBcText').value.trim();
  if(!v){O('oBcOut').textContent='Enter text or a product code first.';return;}
  if(typeof JsBarcode==='undefined'){O('oBcOut').textContent='Barcode library could not load. Check internet and refresh.';return;}
- try{JsBarcode('#oBcSvg',v,{format:O('oBcFmt').value,displayValue:true,height:70});O('oBcOut').textContent='Barcode ready — download PNG below.';}
+ try{JsBarcode(O('oBcSvg'),v,{format:O('oBcFmt').value,displayValue:true,height:70});O('oBcOut').textContent='Barcode ready — download PNG below.';}
  catch(e){O('oBcOut').textContent='This code is not valid for the selected barcode type. Try CODE128.';}};
-if(O('oBcDl'))O('oBcDl').onclick=function(){var svg=O('oBcSvg');if(!svg||!svg.innerHTML)return;
+if(O('oBcDl'))O('oBcDl').onclick=function(){var svg=O('oBcSvg');if(!svg||!svg.innerHTML){O('oBcOut').textContent='Generate a barcode first, then download.';return;}
  var xml=new XMLSerializer().serializeToString(svg),img=new Image();
  img.onload=function(){var c=document.createElement('canvas');c.width=img.width*3;c.height=img.height*3;
   var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
@@ -561,6 +654,7 @@ if(O('oStBtn'))O('oStBtn').onclick=function(){var c=O('oStCanvas'),x=c.getContex
  x.font='20px Arial';x.fillText(O('oStBottom').value||oToday(),c.width/2,190);
  O('oStOut').textContent='Stamp ready — download PNG below.';};
 if(O('oStDl'))O('oStDl').onclick=function(){O('oStCanvas').toBlob(function(b){oDl('stamp.png',b);},'image/png');};
+if(O('oStBtn'))O('oStBtn').click();
 
 // PDF helpers for office/conversion tools
 function oPdfLibReady(out){if(typeof PDFLib==='undefined'){O(out).textContent='PDF library could not load. Check internet and refresh.';return false;}return true;}
@@ -570,24 +664,27 @@ async function oPdfTextPages(file){var pdf=await pdfjsLib.getDocument({data:awai
  for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i),tc=await page.getTextContent();
   pages.push(tc.items.filter(function(it){return typeof it.str==='string';}).map(function(it){return {str:it.str,x:it.transform[4],y:it.transform[5],width:it.width||0,height:it.height||Math.abs(it.transform[3])||0,dir:it.dir||''};}));}
  return pages;}
-// PDF to Excel (EK hi column: har PDF line Column A ki ek row mein, alag columns nahi bante)
+// PDF to Excel (EK hi sheet Sheet1, lekin column alag alag PDF table jaisay:
+// sari PDF ke sab pages usi ek sheet mein. Page 1, Page 2 wali alag sheets kabhi nahi banti.)
 if(O('oPxBtn'))O('oPxBtn').onclick=async function(){var f=O('oPxFile').files[0];
  if(!f){O('oPxOut').textContent='Choose a PDF file first.';return;}
  if(!oPdfJsReady('oPxOut'))return;
  if(typeof XLSX==='undefined'){O('oPxOut').textContent='Spreadsheet library could not load.';return;}
  O('oPxOut').textContent='Reading PDF...';
- try{var pages=await oPdfTextPages(f),wb=XLSX.utils.book_new(),totalRows=0;
-  pages.forEach(function(items,pi){
-   var aoa=pdfItemsToSingleColumnRows(items);totalRows+=aoa.length;
-   var ws=XLSX.utils.aoa_to_sheet(aoa.length?aoa:[['(no text found)']]);
-   // Har cell lazmi TEXT rakho: warna Excel 00123 ko 123, date ko date, 50% ko 0.5 aur
-   // = se shuru hone wali line ko formula bana kar asal digits badal/remove kar sakta hai.
-   Object.keys(ws).forEach(function(k){if(k.charAt(0)!=='!'){ws[k].t='s';ws[k].z='@';}});
-   var widest=aoa.reduce(function(m,r){return Math.max(m,r[0].length);},20);
-   ws['!cols']=[{wch:Math.min(120,widest+2)}];
-   XLSX.utils.book_append_sheet(wb,ws,'Page '+(pi+1));});
+ try{var pages=await oPdfTextPages(f),wb=XLSX.utils.book_new();
+  // Sab pages ek hi table mein — ek sheet, alag alag columns.
+  var aoa=pdfPagesToTableRows(pages);
+  var totalRows=aoa.length,totalCols=aoa.reduce(function(m,r){return Math.max(m,r.length);},0);
+  var ws=XLSX.utils.aoa_to_sheet(aoa.length?aoa:[['(no text found)']]);
+  // Har cell lazmi TEXT rakho: warna Excel 00123 ko 123, date ko date, 50% ko 0.5 aur
+  // = se shuru hone wali line ko formula bana kar asal digits badal/remove kar sakta hai.
+  Object.keys(ws).forEach(function(k){if(k.charAt(0)!=='!'){ws[k].t='s';ws[k].z='@';}});
+  ws['!cols']=[];for(var ci=0;ci<totalCols;ci++){
+   var widest=aoa.reduce(function(m,r){return Math.max(m,(r[ci]||'').length);},10);
+   ws['!cols'].push({wch:Math.min(60,widest+2)});}
+  XLSX.utils.book_append_sheet(wb,ws,'Sheet1');
   XLSX.writeFile(wb,'pdf-to-excel.xlsx');
-  O('oPxOut').textContent='Done! Excel file downloaded. All text is in one column only (Column A) — '+totalRows+' line(s), each line in its own row. No separate columns were made, and no text or digit was removed: numbers, dates, % and symbols are kept exactly as text.';
+  O('oPxOut').textContent='Done! Excel file downloaded. The whole PDF is in one sheet only (Sheet1) with separate columns like the PDF table — '+totalRows+' row(s), '+totalCols+' column(s). No separate sheets were made, and no text or digit was removed: numbers, dates, % and symbols are kept exactly as text.';
  }catch(e){O('oPxOut').textContent='Could not convert this PDF. Scanned image PDFs have no text to extract.';}};
 // Excel to PDF (first sheet, text table)
 if(O('oXpBtn'))O('oXpBtn').onclick=async function(){var f=O('oXpFile').files[0];
@@ -601,7 +698,7 @@ if(O('oXpBtn'))O('oXpBtn').onclick=async function(){var f=O('oXpFile').files[0];
   var page=doc.addPage([842,595]),y=550;
   rows.forEach(function(r){if(y<40){page=doc.addPage([842,595]);y=550;}
    var line=r.map(function(c){return (''+c).replace(/[^\x20-\x7E]/g,'?');}).join('   |   ');
-   if(line.length>150)line=line.slice(0,150)+'…';
+   while(line.length>150){page.drawText(line.slice(0,150),{x:30,y:y,size:10,font:font});y-=16;if(y<40){page=doc.addPage([842,595]);y=550;}line=line.slice(150);}
    page.drawText(line,{x:30,y:y,size:10,font:font});y-=16;});
   oDl('excel-to-pdf.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
   O('oXpOut').textContent='Done! PDF downloaded (first sheet, simple text table — colours and exact layout are not kept).';
@@ -613,12 +710,18 @@ if(O('oPjBtn'))O('oPjBtn').onclick=async function(){var f=O('oPjFile').files[0];
  O('oPjOut').textContent='Rendering pages...';
  try{var pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
   var scale=(+O('oPjQuality').value||2);
+  var zip=(pdf.numPages>1&&typeof JSZip!=='undefined')?new JSZip():null;
   for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i),vp=page.getViewport({scale:scale});
    var c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
-   await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
-   await new Promise(function(res){c.toBlob(function(b){oDl('page-'+i+'.jpg',b);setTimeout(res,350);},'image/jpeg',0.92);});
-   O('oPjOut').textContent='Downloaded page '+i+' of '+pdf.numPages+'...';}
-  O('oPjOut').textContent='Done! '+pdf.numPages+' JPG image(s) downloaded.';
+   var cx3=c.getContext('2d');cx3.fillStyle='#ffffff';cx3.fillRect(0,0,c.width,c.height);
+   await page.render({canvasContext:cx3,viewport:vp}).promise;
+   var blob=await new Promise(function(res){c.toBlob(res,'image/jpeg',0.92);});
+   if(zip)zip.file('page-'+i+'.jpg',blob);
+   else{await new Promise(function(res){oDl('page-'+i+'.jpg',blob);setTimeout(res,350);});}
+   O('oPjOut').textContent='Converted page '+i+' of '+pdf.numPages+'...';}
+  if(zip){oDl('pdf-pages-jpg.zip',await zip.generateAsync({type:'blob'}));
+   O('oPjOut').textContent='Done! '+pdf.numPages+' JPG image(s) downloaded in one ZIP file.';}
+  else O('oPjOut').textContent='Done! '+pdf.numPages+' JPG image(s) downloaded.';
  }catch(e){O('oPjOut').textContent='Could not convert this PDF.';}};
 // HTML to PDF (html2pdf CDN)
 if(O('oHpBtn'))O('oHpBtn').onclick=function(){var html=O('oHpText').value.trim();
@@ -700,8 +803,10 @@ if(O('oCpBtn'))O('oCpBtn').onclick=async function(){var f=O('oCpFile').files[0];
    var p=doc.addPage([orig.width,orig.height]);
    p.drawImage(emb,{x:0,y:0,width:orig.width,height:orig.height});}
   var out=await doc.save();
+  if(out.length>=f.size){oDl('compressed.pdf',f);
+   O('oCpOut').textContent='This PDF is already small ('+(f.size/1024).toFixed(0)+' KB) — compressing would make it bigger, so the original file was downloaded unchanged.';return;}
   oDl('compressed.pdf',new Blob([out],{type:'application/pdf'}));
-  O('oCpOut').textContent='Done! Original: '+(f.size/1024).toFixed(0)+' KB → Compressed: '+(out.length/1024).toFixed(0)+' KB. Note: pages become images, so text is no longer selectable.';
+  O('oCpOut').textContent='Done! Original: '+(f.size/1024).toFixed(0)+' KB → Compressed: '+(out.length/1024).toFixed(0)+' KB ('+Math.round((1-out.length/f.size)*100)+'% smaller). Note: pages become images, so text is no longer selectable.';
  }catch(e){O('oCpOut').textContent='Could not compress this PDF.';}};
 // PDF watermark
 if(O('oWmBtn'))O('oWmBtn').onclick=async function(){var f=O('oWmFile').files[0];
@@ -709,8 +814,9 @@ if(O('oWmBtn'))O('oWmBtn').onclick=async function(){var f=O('oWmFile').files[0];
  if(!oPdfLibReady('oWmOut'))return;
  try{var doc=await oLoadPdf(f),font=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
   var text=O('oWmText').value||'CONFIDENTIAL';
+  var wmSize=44;while(wmSize>14&&font.widthOfTextAtSize(text,wmSize)>520)wmSize-=2;
   doc.getPages().forEach(function(p){var s=p.getSize();
-   p.drawText(text,{x:s.width/2-font.widthOfTextAtSize(text,44)/2,y:s.height/2,size:44,font:font,
+   p.drawText(text,{x:s.width/2-font.widthOfTextAtSize(text,wmSize)/2,y:s.height/2,size:wmSize,font:font,
     color:PDFLib.rgb(0.85,0.3,0.1),opacity:0.22,rotate:PDFLib.degrees(35)});});
   oDl('watermarked.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
   O('oWmOut').textContent='Done! Watermark added to every page and downloaded.';
@@ -727,18 +833,19 @@ if(O('oPnBtn'))O('oPnBtn').onclick=async function(){var f=O('oPnFile').files[0];
   O('oPnOut').textContent='Done! Page numbers added to '+pages.length+' page(s).';
  }catch(e){O('oPnOut').textContent='Could not add page numbers to this PDF.';}};
 // Sign PDF (draw signature, place on last page)
-var oSignDraw=false;
+var oSignDraw=false,oSigned=false;
 if(O('oSgCanvas')){var sc=O('oSgCanvas'),sx=sc.getContext('2d');
  sx.lineWidth=2.5;sx.lineCap='round';sx.strokeStyle='#17233b';
  var pos=function(e){var r=sc.getBoundingClientRect();
   var cx=(e.touches?e.touches[0].clientX:e.clientX),cy=(e.touches?e.touches[0].clientY:e.clientY);
   return{x:(cx-r.left)*sc.width/r.width,y:(cy-r.top)*sc.height/r.height};};
- sc.addEventListener('pointerdown',function(e){oSignDraw=true;var p=pos(e);sx.beginPath();sx.moveTo(p.x,p.y);e.preventDefault();});
+ sc.addEventListener('pointerdown',function(e){oSignDraw=true;oSigned=true;var p=pos(e);sx.beginPath();sx.moveTo(p.x,p.y);e.preventDefault();});
  sc.addEventListener('pointermove',function(e){if(!oSignDraw)return;var p=pos(e);sx.lineTo(p.x,p.y);sx.stroke();e.preventDefault();});
  ['pointerup','pointerleave'].forEach(function(ev){sc.addEventListener(ev,function(){oSignDraw=false;});});}
-if(O('oSgClear'))O('oSgClear').onclick=function(){var c=O('oSgCanvas');c.getContext('2d').clearRect(0,0,c.width,c.height);};
+if(O('oSgClear'))O('oSgClear').onclick=function(){var c=O('oSgCanvas');c.getContext('2d').clearRect(0,0,c.width,c.height);oSigned=false;};
 if(O('oSgBtn'))O('oSgBtn').onclick=async function(){var f=O('oSgFile').files[0];
  if(!f){O('oSgOut').textContent='Choose a PDF file first, then draw your signature.';return;}
+ if(!oSigned){O('oSgOut').textContent='Draw your signature in the box first.';return;}
  if(!oPdfLibReady('oSgOut'))return;
  try{var doc=await oLoadPdf(f);
   var png=await new Promise(function(r){O('oSgCanvas').toBlob(function(b){b.arrayBuffer().then(r);},'image/png');});
@@ -754,7 +861,7 @@ if(O('oOcrBtn'))O('oOcrBtn').onclick=async function(){var f=O('oOcrFile').files[
  if(!f){O('oOcrOut').textContent='Choose an image with text first.';return;}
  if(typeof Tesseract==='undefined'){O('oOcrOut').textContent='OCR library could not load. Check internet and refresh.';return;}
  O('oOcrOut').textContent='Reading text... first time can take a minute.';
- try{var res=await Tesseract.recognize(f,O('oOcrLang').value);
+ try{var res=await Tesseract.recognize(f,O('oOcrLang').value,{logger:function(m){if(m.status==='recognizing text')O('oOcrOut').textContent='Reading text... '+Math.round(m.progress*100)+'%';}});
   O('oOcrText').value=res.data.text.trim();
   O('oOcrOut').textContent='Done! Check the text — OCR can make mistakes, especially on blurry photos.';
  }catch(e){O('oOcrOut').textContent='Could not read text from this image.';}};
@@ -784,4 +891,60 @@ if(O('oScPdf'))O('oScPdf').onclick=async function(){if(!oScanImg){O('oScOut').te
  var page=doc.addPage([595,842]),sc=Math.min(555/emb.width,802/emb.height);
  page.drawImage(emb,{x:(595-emb.width*sc)/2,y:(842-emb.height*sc)/2,width:emb.width*sc,height:emb.height*sc});
  oDl('scanned-document.pdf',new Blob([await doc.save()],{type:'application/pdf'}));};
+}
+
+// ===== Professional polish (audit 1 Jan 2027) =====
+if(typeof document!=='undefined'){
+ // Result boxes announce updates and stay hidden while empty
+ document.querySelectorAll('.result').forEach(function(el){
+  el.setAttribute('role','status');el.setAttribute('aria-live','polite');
+  var sync=function(){el.style.display=el.textContent.trim()?'':'none';};
+  sync();new MutationObserver(sync).observe(el,{childList:true,characterData:true,subtree:true});
+ });
+ // Copy buttons show clear feedback
+ document.querySelectorAll('button').forEach(function(b){
+  if(!/copy/i.test(b.textContent))return;
+  b.addEventListener('click',function(){
+   var old=b.textContent;
+   setTimeout(function(){b.textContent='Copied \u2713';setTimeout(function(){b.textContent=old;},1400);},60);
+  });
+ });
+ // Async buttons disable while working (no double downloads)
+ document.querySelectorAll('button').forEach(function(b){
+  if(typeof b.onclick!=='function')return;
+  var orig=b.onclick;
+  b.onclick=function(ev){
+   if(b.disabled)return;
+   var r;
+   try{r=orig.call(b,ev);}catch(e){throw e;}
+   if(r&&typeof r.then==='function'){
+    b.disabled=true;b.setAttribute('aria-busy','true');
+    var done=function(){b.disabled=false;b.removeAttribute('aria-busy');};
+    r.then(done,done);
+   }
+   return r;
+  };
+ });
+ // Print/Copy before Generate: generate first so output is never blank
+ [['oAgPrint','oAgBtn','oAgOut'],['oAgCopy','oAgBtn','oAgOut'],
+  ['oMinPrint','oMinBtn','oMinOut'],['oMinCopy','oMinBtn','oMinOut'],
+  ['oBlPrint','oBlBtn','oBlOut'],['oBlCopy','oBlBtn','oBlOut'],
+  ['oClPrint','oClBtn','oClOut'],['oClCopy','oClBtn','oClOut'],
+  ['oRlPrint','oRlBtn','oRlOut'],['oRlCopy','oRlBtn','oRlOut'],
+  ['oEsCopy','oEsBtn','oEsOut']].forEach(function(t){
+  var btn=document.getElementById(t[0]),gen=document.getElementById(t[1]),out=document.getElementById(t[2]);
+  if(btn&&gen&&out&&typeof btn.onclick==='function'){
+   var orig2=btn.onclick;
+   btn.onclick=function(ev){if(!out.textContent.trim())gen.click();if(/^(Enter|Add|Type|Please)/.test(out.textContent.trim()))return;return orig2.call(btn,ev);};
+  }
+ });
+ // Enter key runs the main action from single-line inputs
+ document.querySelectorAll('.tool input:not([type=file]):not([type=checkbox]):not([type=radio])').forEach(function(inp){
+  inp.addEventListener('keydown',function(e){
+   if(e.key!=='Enter')return;
+   var tool=inp.closest('.tool');if(!tool)return;
+   var main=tool.querySelector('button.act:not(.ghost)')||tool.querySelector('button.act');
+   if(main){e.preventDefault();main.click();}
+  });
+ });
 }

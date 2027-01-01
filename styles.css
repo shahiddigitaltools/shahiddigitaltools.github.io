@@ -157,3 +157,20 @@ header{background:linear-gradient(135deg,#081a33,#0d2a52)}
 
 /* clean hero laptop: no shadow/glow */
 .hero-art{filter:none!important;box-shadow:none!important}
+
+/* Professional polish (audit 1 Jan 2027) */
+button.act:disabled{opacity:.55;cursor:wait}
+button.act:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #fb923c;outline-offset:2px}
+input:focus,textarea:focus,select:focus{border-color:#f97316}
+.result:empty{display:none}
+canvas{max-width:100%;height:auto}
+img{max-width:100%}
+.tool table{width:100%;border-collapse:collapse}
+@media(max-width:640px){
+ .grid{grid-template-columns:1fr}
+ .row{grid-template-columns:1fr}
+ button.act{width:100%;margin-right:0;padding:14px 18px;font-size:16px}
+ .stats .stat{flex:1 1 40%;min-width:0}
+ .tool{padding:18px 14px}
+ textarea,input,select{font-size:16px}
+}
