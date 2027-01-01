@@ -678,7 +678,7 @@ function download(name,text){var a=document.createElement('a');a.href=URL.create
 // Search + category filter
 var search=$('toolSearch');
 function filterTools(){var q=(search.value||'').toLowerCase(),cat=document.querySelector('.cats button.active').dataset.cat;
-document.querySelectorAll('.card').forEach(function(c){var show=(cat==='all'||c.dataset.cat===cat)&&c.textContent.toLowerCase().indexOf(q)>-1;c.style.display=show?'':'none';});}
+var shown=0;document.querySelectorAll('.card').forEach(function(c){var show=(cat==='all'||c.dataset.cat===cat)&&c.textContent.toLowerCase().indexOf(q)>-1;c.style.display=show?'':'none';if(show)shown++;});var tc=$('toolCount');if(tc)tc.textContent='Showing '+shown+' tool'+(shown===1?'':'s');}
 if(search)search.addEventListener('input',filterTools);
 document.querySelectorAll('.cats button').forEach(function(b){b.addEventListener('click',function(){document.querySelectorAll('.cats button').forEach(function(x){x.classList.remove('active');});b.classList.add('active');filterTools();});});
 // Word / character counter
@@ -863,8 +863,15 @@ if(G('nRpBtn'))G('nRpBtn').onclick=async function(){var f=G('nRpFile').files[0];
  nDl('rotated.pdf',new Blob([await doc.save()],{type:'application/pdf'}));G('nRpOut').textContent='Done! Rotated '+deg+'° and downloaded.';
  }catch(e){G('nRpOut').textContent='Could not rotate this PDF.';}};
 // Word/text to PDF
-if(G('nWpFile'))G('nWpFile').onchange=function(){var f=this.files[0];if(f)f.text().then(function(t){G('nWpText').value=t;});};
-if(G('nWpBtn'))G('nWpBtn').onclick=async function(){var text=G('nWpText').value.trim();if(!text){G('nWpOut').textContent='Paste text or choose a .txt file first.';return;}
+if(G('nWpFile'))G('nWpFile').onchange=async function(){var f=this.files[0];if(!f)return;
+ if(/\.docx$/i.test(f.name)){if(typeof JSZip==='undefined'){G('nWpOut').textContent='Word reader could not load. Check internet and refresh.';return;}
+  try{var zip=await JSZip.loadAsync(await f.arrayBuffer());var xmlFile=zip.file('word/document.xml');if(!xmlFile)throw new Error('no doc');
+   var xml=await xmlFile.async('string');var doc=new DOMParser().parseFromString(xml,'text/xml');var paras=[];
+   doc.querySelectorAll('p').forEach(function(p){var line='';p.querySelectorAll('t,tab,br').forEach(function(n){line+=n.tagName.endsWith('tab')?'\t':n.tagName.endsWith('br')?'\n':n.textContent;});paras.push(line);});
+   G('nWpText').value=paras.join('\n').trim();G('nWpOut').textContent='Word file loaded. Press Make PDF. Text only — original layout is not kept.';
+  }catch(e){G('nWpOut').textContent='Could not read this Word file. Try a .docx or .txt file.';}return;}
+ f.text().then(function(t){G('nWpText').value=t;});};
+if(G('nWpBtn'))G('nWpBtn').onclick=async function(){var text=G('nWpText').value.trim();if(!text){G('nWpOut').textContent='Paste text or choose a .docx / .txt file first.';return;}
  if(typeof PDFLib==='undefined'){G('nWpOut').textContent='PDF library could not load.';return;}
  try{var doc=await PDFLib.PDFDocument.create();var font=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
  var lines=[];text.split(/\n/).forEach(function(para){var words=para.split(/\s+/),line='';
@@ -945,9 +952,11 @@ if(G('nUrlCopy'))G('nUrlCopy').onclick=function(){nCopy(G('nUrlOut').textContent
 if(G('nB64Enc'))G('nB64Enc').onclick=function(){G('nB64Out').textContent=btoa(unescape(encodeURIComponent(G('nB64Text').value)));};
 if(G('nB64Dec'))G('nB64Dec').onclick=function(){try{G('nB64Out').textContent=decodeURIComponent(escape(atob(G('nB64Text').value.trim())));}catch(e){G('nB64Out').textContent='Invalid Base64 text.';}};
 if(G('nB64Copy'))G('nB64Copy').onclick=function(){nCopy(G('nB64Out').textContent);};
+
+function sha256Fallback(ascii){function rr(v,a){return (v>>>a)|(v<<(32-a));}var maxWord=Math.pow(2,32),result='';var words=[],asciiBitLength=ascii.length*8;var hash=sha256Fallback.h=sha256Fallback.h||[],k=sha256Fallback.k=sha256Fallback.k||[];var primeCounter=k.length,isComposite={};for(var candidate=2;primeCounter<64;candidate++){if(!isComposite[candidate]){for(var i=0;i<313;i+=candidate){isComposite[i]=candidate;}hash[primeCounter]=(Math.pow(candidate,.5)*maxWord)|0;k[primeCounter++]=(Math.pow(candidate,1/3)*maxWord)|0;}}ascii+='\x80';while(ascii.length%64-56)ascii+='\x00';for(i=0;i<ascii.length;i++){var j=ascii.charCodeAt(i);if(j>>8)return '';words[i>>2]|=j<<((3-i)%4)*8;}words[words.length]=(asciiBitLength/maxWord)|0;words[words.length]=asciiBitLength;for(j=0;j<words.length;){var w=words.slice(j,j+=16),oldHash=hash;hash=hash.slice(0,8);for(i=0;i<64;i++){var w15=w[i-15],w2=w[i-2],a=hash[0],e=hash[4],temp1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]+(w[i]=(i<16)?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0),temp2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));hash=[(temp1+temp2)|0].concat(hash);hash[4]=(hash[4]+temp1)|0;}for(i=0;i<8;i++){hash[i]=(hash[i]+oldHash[i])|0;}}for(i=0;i<8;i++){for(j=3;j+1;j--){var b=(hash[i]>>(j*8))&255;result+=((b<16)?'0':'')+b.toString(16);}}return result;}
 if(G('nHashBtn'))G('nHashBtn').onclick=async function(){try{var buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(G('nHashText').value));
  G('nHashOut').textContent=Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');
- }catch(e){G('nHashOut').textContent='Hash not supported in this browser.';}};
+ }catch(e){var fb=sha256Fallback(unescape(encodeURIComponent(G('nHashText').value)));G('nHashOut').textContent=fb||'Hash not supported in this browser.';}};
 if(G('nHashCopy'))G('nHashCopy').onclick=function(){nCopy(G('nHashOut').textContent);};
 if(G('nUuidBtn'))G('nUuidBtn').onclick=function(){G('nUuidOut').textContent=crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c==='x'?r:(r&0x3|0x8)).toString(16);});};
 if(G('nUuidCopy'))G('nUuidCopy').onclick=function(){nCopy(G('nUuidOut').textContent);};

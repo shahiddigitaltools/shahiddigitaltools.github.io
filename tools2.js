@@ -101,7 +101,7 @@ var IMGTOOLS={
    imgs.forEach(function(im,i){var o=6+i*16;u[o]=im.s===256?0:im.s;u[o+1]=im.s===256?0:im.s;v.setUint16(o+4,1,true);v.setUint16(o+6,32,true);v.setUint32(o+8,im.data.length,true);v.setUint32(o+12,offset,true);u.set(im.data,offset);offset+=im.data.length;});
    dl('favicon.ico',new Blob([buf],{type:'image/x-icon'}));out('ICO favicon ready (16, 32 and 48 px inside). Downloading.');});});}});},
 'image-color-palette':function(){imgTool({build:function(st,ready){btn('Extract Colors',function(){if(!ready())return;var S=120,cv=document.createElement('canvas');cv.width=S;cv.height=Math.max(1,Math.round(S*st.img.naturalHeight/st.img.naturalWidth));var cx=cv.getContext('2d');cx.drawImage(st.img,0,0,cv.width,cv.height);var d=cx.getImageData(0,0,cv.width,cv.height).data,map={};
-   for(var i=0;i<d.length;i+=16){if(d[i+3]<200)continue;var r=Math.round(d[i]/32)*32,g=Math.round(d[i+1]/32)*32,b=Math.round(d[i+2]/32)*32;var key=r+','+g+','+b;map[key]=(map[key]||0)+1;}
+   for(var i=0;i<d.length;i+=16){if(d[i+3]<200)continue;var r=Math.min(255,Math.round(d[i]/32)*32),g=Math.min(255,Math.round(d[i+1]/32)*32),b=Math.min(255,Math.round(d[i+2]/32)*32);var key=r+','+g+','+b;map[key]=(map[key]||0)+1;}
    var top=Object.keys(map).sort(function(a,b){return map[b]-map[a];}).slice(0,10);
    outHTML(top.map(function(k){var p=k.split(',').map(Number);var hex='#'+p.map(function(x){return Math.min(255,x).toString(16).padStart(2,'0');}).join('').toUpperCase();return '<span style="display:inline-block;width:44px;height:44px;border-radius:8px;border:1px solid #ccc;background:'+hex+';vertical-align:middle;margin:4px"></span> <b>'+hex+'</b> rgb('+p.join(', ')+')<br>';}).join(''));});}});},
 'photo-collage-maker':function(){var f=field('Choose 2–9 photos',fileIn('image/*',true));var cols=field('Columns',sel([['2','2 columns'],['3','3 columns'],['4','4 columns']],'3'));
@@ -391,7 +391,7 @@ var DEVTOOLS={
   var map={};words.forEach(function(w){if(w.length>2&&!stop[w])map[w]=(map[w]||0)+1;});
   var top=Object.keys(map).sort(function(a,b){return map[b]-map[a];}).slice(0,15);
   out('Total words: '+words.length+'\n\n'+top.map(function(w,i){return (i+1)+'. '+w+' — '+map[w]+' times ('+fmt(map[w]/words.length*100,1)+'%)';}).join('\n'));});},
-'google-serp-preview':function(){var title=field('Page title',inp('text','Free Online Tools — PDF, Image, Calculator & More'));var url=field('Page URL',inp('text','https://shahiddigitaltools.github.io/'));var desc=field('Meta description',area('Use 176 free online tools: merge PDF, compress images, QR code generator, calculators and more. No sign-up.'));
+'google-serp-preview':function(){var title=field('Page title',inp('text','Free Online Tools — PDF, Image, Calculator & More'));var url=field('Page URL',inp('text','https://shahiddigitaltools.github.io/'));var desc=field('Meta description',area('Use 272 free online tools: merge PDF, compress images, QR code generator, calculators and more. No sign-up.'));
  function show(){outHTML('<div style="background:#fff;border:1px solid #ddd;border-radius:12px;padding:18px;max-width:600px"><div style="color:#202124;font-size:14px">'+esc(url.value.replace(/^https?:\/\//,''))+'</div><div style="color:#1a0dab;font-size:20px;margin:4px 0">'+esc(title.value.slice(0,60))+(title.value.length>60?'…':'')+'</div><div style="color:#4d5156;font-size:14px;line-height:1.5">'+esc(desc.value.slice(0,160))+(desc.value.length>160?'…':'')+'</div></div><br>Title: '+title.value.length+'/60 characters &nbsp;|&nbsp; Description: '+desc.value.length+'/160 characters');}
  [title,url,desc].forEach(function(i){i.addEventListener('input',show);});
  btn('Preview',show);show();}
@@ -399,7 +399,7 @@ var DEVTOOLS={
 
 /* ---------- Social ---------- */
 var SOCIALTOOLS={
-'whatsapp-link-generator':function(){var phone=field('WhatsApp number with country code (example: 923244785750)',inp('text','92'));var msg=field('Pre-filled message (optional)',inp('text','Hello! I want more information.'));
+'whatsapp-link-generator':function(){var phone=field('WhatsApp number with country code (example: 923244785750)',inp('text','','923244785750'));var msg=field('Pre-filled message (optional)',inp('text','Hello! I want more information.'));
  btn('Create WhatsApp Link',function(){var digits=phone.value.replace(/\D/g,'');if(digits.length<10)return out('Enter the full number with country code, digits only.');
   var link='https://wa.me/'+digits+(msg.value?'?text='+encodeURIComponent(msg.value):'');out(link);app._link=link;});
  copyBtn(function(){return app._link||'';});},
@@ -962,7 +962,7 @@ var BGTOOL={
        });
      });
    }).catch(function(e){
-     out('Error: '+(e&&e.message||e)+' — check internet for first model load, then try again.');
+     out('Background could not be removed. Check your internet for the first model load, use a clear JPG/PNG photo, then try again.');
    }).then(function(){b.disabled=false;b.textContent=old;});
  });
  btn('Download PNG',function(){
