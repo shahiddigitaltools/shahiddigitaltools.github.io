@@ -110,3 +110,10 @@ header{background:linear-gradient(135deg,#0b1f3a,#102f57)}
 footer{background:linear-gradient(135deg,#0b1f3a,#102f57)}
 @media(max-width:860px){.hero-in{grid-template-columns:1fr}.hero-art{margin:auto;max-width:260px}.hero h1{font-size:34px}}
 @media(max-width:640px){.topbar-in{gap:10px;font-size:13px}.topbar .social{margin-left:0}.logo{font-size:22px}.logomark{width:38px;height:38px}.searchbox button{padding:15px 16px}.cats{justify-content:center}.ticker{font-size:14px}}
+
+/* Logo Sample 2 — big header logo 1 Jan 2027 */
+.nav{padding:8px 18px}
+.logo{display:block;line-height:0;flex:none}
+.logoimg{display:block;width:430px;max-width:62vw;height:auto;border-radius:14px;box-shadow:0 6px 22px rgba(0,0,0,.35)}
+@media(max-width:860px){.nav{justify-content:center}.nav nav{margin-left:0;justify-content:center}.logoimg{width:380px;max-width:92vw}}
+@media(max-width:640px){.logoimg{width:320px;max-width:94vw;border-radius:10px}.nav{gap:8px;padding:8px 10px}.nav nav a{padding:8px 10px}}
