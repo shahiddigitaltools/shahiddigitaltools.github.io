@@ -108,7 +108,7 @@ header{background:linear-gradient(135deg,#0b1f3a,#102f57)}
 .card a.btn{background:#0b1f3a;padding:12px 24px;border-radius:10px}
 .card a.btn::before{content:"⚡ "}
 footer{background:linear-gradient(135deg,#0b1f3a,#102f57)}
-@media(max-width:860px){.hero-in{grid-template-columns:1fr}.hero-art{margin:auto;max-width:260px}.hero h1{font-size:34px}}
+@media(max-width:860px){.hero h1{white-space:normal}.hero-in{grid-template-columns:1fr}.hero-art{margin:auto;max-width:260px}.hero h1{font-size:34px}}
 @media(max-width:640px){.topbar-in{gap:10px;font-size:13px}.topbar .social{margin-left:0}.logo{font-size:22px}.logomark{width:38px;height:38px}.searchbox button{padding:15px 16px}.cats{justify-content:center}.ticker{font-size:14px}}
 
 /* Logo Sample 2 — big header logo 1 Jan 2027 */
@@ -117,3 +117,43 @@ footer{background:linear-gradient(135deg,#0b1f3a,#102f57)}
 .logoimg{display:block;width:430px;max-width:62vw;height:auto;border-radius:14px;box-shadow:0 6px 22px rgba(0,0,0,.35)}
 @media(max-width:860px){.nav{justify-content:center}.nav nav{margin-left:0;justify-content:center}.logoimg{width:380px;max-width:92vw}}
 @media(max-width:640px){.logoimg{width:320px;max-width:94vw;border-radius:10px}.nav{gap:8px;padding:8px 10px}.nav nav a{padding:8px 10px}}
+/* Real tool icons + reference homepage 1 Jan 2027 */
+header{background:linear-gradient(135deg,#081a33,#0d2a52)}
+.nav{padding:14px 18px}
+.logo{display:flex;align-items:center;gap:12px;line-height:1.05}
+.slogo{width:58px;height:58px;flex:none;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35))}
+.logotext{font-size:30px;font-weight:800;color:#fff;letter-spacing:.2px}
+.logotext b{color:#f97316}
+.logotext small{display:block;font-size:12px;letter-spacing:5px;color:#e2e8f0;font-weight:700;margin-top:5px}
+.nav nav a{border-left:1px solid rgba(148,163,184,.35);border-radius:0;padding:10px 16px;font-size:17px}
+.nav nav a.homebtn{border-left:0;border-radius:10px;background:#f97316}
+.topicon{width:22px;height:22px;object-fit:contain;vertical-align:-5px;margin-right:4px}
+.hero{position:relative;overflow:hidden;background:radial-gradient(1000px 460px at 88% -10%,#1e5aa8 0%,transparent 58%),radial-gradient(700px 380px at 0% 115%,#123a6b 0%,transparent 60%),linear-gradient(135deg,#081a33,#0d2f5e)}
+.hero::after{content:"";position:absolute;right:-160px;bottom:-230px;width:560px;height:560px;border-radius:50%;border:46px solid rgba(37,99,235,.28);box-shadow:0 0 0 34px rgba(56,189,248,.12);pointer-events:none}
+.hero-in{position:relative;z-index:1;grid-template-columns:380px 1fr;gap:18px}
+.hero-art{max-width:400px;filter:drop-shadow(0 18px 28px rgba(0,0,0,.35))}
+.hero h1{font-size:50px;white-space:nowrap}
+.hero h1 span{font-style:italic}
+.searchbox{max-width:820px;border-radius:16px}
+.searchbox button{border-radius:0 16px 16px 0}
+.cats{flex-wrap:nowrap;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:thin}
+.cats button{flex:none;display:inline-flex;align-items:center;gap:6px;border-radius:14px;padding:10px 12px;font-size:14px}
+.cats button.active{border-radius:14px}
+.caticon{width:21px;height:21px;object-fit:contain}
+.card .icon{min-height:118px;display:flex;align-items:center;justify-content:center}
+.toolicon{width:118px;height:118px;object-fit:contain}
+.card h3{font-size:21px;line-height:1.25}
+.toolh1{display:flex;align-items:center;gap:14px}
+.toolh1icon{width:72px;height:72px;object-fit:contain;flex:none}
+.tool h2{display:flex;align-items:center;gap:12px}
+.toolh2icon{width:52px;height:52px;object-fit:contain;flex:none}
+@media(max-width:1000px){.hero-in{grid-template-columns:280px 1fr}.hero h1{font-size:38px}.logotext{font-size:24px}}
+@media(max-width:860px){.hero h1{white-space:normal}.hero-in{grid-template-columns:1fr}.hero-art{max-width:300px;margin:auto}.nav{justify-content:center}.nav nav{margin-left:0;justify-content:center}}
+@media(max-width:640px){.slogo{width:46px;height:46px}.logotext{font-size:21px}.logotext small{font-size:10px;letter-spacing:3.5px}.nav nav a{padding:8px 10px;font-size:15px;border-left:0}.hero h1{font-size:33px}.toolicon{width:104px;height:104px}.card .icon{min-height:104px}.toolh1icon{width:56px;height:56px}}
+
+/* hero laptop PNG */
+.hero-art{display:block;width:100%;height:auto;max-width:420px;margin:auto}
+@media(max-width:860px){.hero-art{max-width:330px}}
+
+/* clean hero laptop: no shadow/glow */
+.hero-art{filter:none!important;box-shadow:none!important}

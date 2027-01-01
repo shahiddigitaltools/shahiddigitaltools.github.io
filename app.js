@@ -15,7 +15,54 @@ function formatJSON(t){try{return{ok:true,text:JSON.stringify(JSON.parse(t),null
 function calcEMI(p,annualRate,months){if(!(p>0&&months>0))return null;var r=annualRate/1200,emi=r===0?p/months:p*r*Math.pow(1+r,months)/(Math.pow(1+r,months)-1);return{emi:Math.round(emi*100)/100,total:Math.round(emi*months*100)/100,interest:Math.round((emi*months-p)*100)/100};}
 function randomInt(min,max){min=Math.ceil(min);max=Math.floor(max);if(max<min)return null;return min+Math.floor(Math.random()*(max-min+1));}
 function hexToRgb(hex){var m=/^#?([0-9a-f]{6})$/i.exec(hex||'');if(!m)return null;var n=parseInt(m[1],16);return{r:n>>16&255,g:n>>8&255,b:n&255};}
-if(typeof module!=='undefined'&&module.exports){module.exports={countWords:countWords,textStats:textStats,genPassword:genPassword,calcAge:calcAge,calcBMI:calcBMI,pctOf:pctOf,pctChange:pctChange,convertUnit:convertUnit,convertCase:convertCase,dedupeLines:dedupeLines,formatJSON:formatJSON,calcEMI:calcEMI,randomInt:randomInt,hexToRgb:hexToRgb};}
+// PDF to Excel: poori file sirf EK column (Column A) mein — har PDF line = ek row, alag columns kabhi nahi.
+// Convert mein koi text ya digit remove nahi hota: har item ka har character (numbers, commas, decimal,
+// %, dates, symbols, leading zeros) Column A mein jata hai. Sirf Excel file mein ja hi na sakne wale
+// invisible control characters hataye jate hain, printable text/digit kabhi nahi.
+function pdfItemsToSingleColumnRows(items){
+ var clean=(items||[]).filter(function(it){return it&&it.str!==undefined&&it.str!==null&&''+it.str!=='';})
+  .map(function(it){return{str:(''+it.str).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,''),x:+it.x||0,y:+it.y||0,width:+it.width||0,height:+it.height||0,dir:it.dir||''};})
+  .filter(function(it){return it.str!=='';})
+  .sort(function(a,b){return (b.y-a.y)||(a.x-b.x);});
+ var lines=[];
+ clean.forEach(function(it){
+  if(!it.str.trim()){ // sirf space wala item: line na banao, lekin alfaaz ke darmiyan space yaad rakho
+   if(lines.length)lines[lines.length-1].items.push(it);
+   return;
+  }
+  var line=lines.length?lines[lines.length-1]:null;
+  var tol=line?Math.max(2.5,Math.min(it.height||10,line.height||10)*0.45):0;
+  if(line&&Math.abs(it.y-line.y)<=tol){line.items.push(it);if(it.height>line.height)line.height=it.height;}
+  else lines.push({y:it.y,height:it.height||10,items:[it]});
+ });
+ var rows=[];
+ lines.forEach(function(line){
+  var rtl=line.items.filter(function(it){return it.dir==='rtl';}).length>line.items.length/2;
+  var parts=line.items.sort(function(a,b){return rtl?(b.x-a.x):(a.x-b.x);}),text='',prev=null;
+  parts.forEach(function(it){
+   var raw=it.str;
+   if(!raw.trim()){if(text&&!/\s$/.test(text))text+=' ';return;}
+   var piece=raw.trim(); // piece ke andar ke spaces/digits/symbols bilkul waisay hi rehte hain
+   if(!text){text=piece;prev=it;return;}
+   var explicitSpace=/^\s/.test(raw)||(prev&&/\s$/.test(prev.str))||/\s$/.test(text);
+   var gap=null;
+   if(prev&&prev.width)gap=rtl?(prev.x-(it.x+it.width)):(it.x-(prev.x+prev.width));
+   var glued=/^[.,;:!?%\)\]\/]/.test(piece)||/[\(\[\{\$€£¥\/\-]$/.test(text);
+   var close=gap!==null&&gap<Math.max(1,(it.height||10)*0.12);
+   var needSpace=!/\s$/.test(text)&&(explicitSpace||(!glued&&!close));
+   text+=(needSpace?' ':'')+piece;
+   prev=it;
+  });
+  text=text.replace(/\s+$/,'');
+  if(!text)return;
+  // Excel ek cell mein 32,767 characters se zyada nahi rakhta; lambi line ko Column A ki
+  // agli rows mein tod do taake akhir ka text/digit cut na ho. Koi character drop nahi hota.
+  while(text.length>32000){rows.push([text.slice(0,32000)]);text=text.slice(32000);}
+  rows.push([text]);
+ });
+ return rows;
+}
+if(typeof module!=='undefined'&&module.exports){module.exports={countWords:countWords,textStats:textStats,genPassword:genPassword,calcAge:calcAge,calcBMI:calcBMI,pctOf:pctOf,pctChange:pctChange,convertUnit:convertUnit,convertCase:convertCase,dedupeLines:dedupeLines,formatJSON:formatJSON,calcEMI:calcEMI,randomInt:randomInt,hexToRgb:hexToRgb,pdfItemsToSingleColumnRows:pdfItemsToSingleColumnRows};}
 
 if(typeof document!=='undefined'){
 var $=function(id){return document.getElementById(id);};
@@ -521,22 +568,26 @@ function oPdfJsReady(out){if(typeof pdfjsLib==='undefined'){O(out).textContent='
 async function oLoadPdf(file){return PDFLib.PDFDocument.load(await file.arrayBuffer());}
 async function oPdfTextPages(file){var pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,pages=[];
  for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i),tc=await page.getTextContent();
-  pages.push(tc.items.map(function(it){return {str:it.str,x:it.transform[4],y:it.transform[5]};}));}
+  pages.push(tc.items.filter(function(it){return typeof it.str==='string';}).map(function(it){return {str:it.str,x:it.transform[4],y:it.transform[5],width:it.width||0,height:it.height||Math.abs(it.transform[3])||0,dir:it.dir||''};}));}
  return pages;}
-// PDF to Excel (text rows -> spreadsheet; layout is approximate, honestly stated)
+// PDF to Excel (EK hi column: har PDF line Column A ki ek row mein, alag columns nahi bante)
 if(O('oPxBtn'))O('oPxBtn').onclick=async function(){var f=O('oPxFile').files[0];
  if(!f){O('oPxOut').textContent='Choose a PDF file first.';return;}
  if(!oPdfJsReady('oPxOut'))return;
  if(typeof XLSX==='undefined'){O('oPxOut').textContent='Spreadsheet library could not load.';return;}
  O('oPxOut').textContent='Reading PDF...';
- try{var pages=await oPdfTextPages(f),wb=XLSX.utils.book_new();
-  pages.forEach(function(items,pi){var rows={};
-   items.forEach(function(it){var key=Math.round(it.y/4)*4;(rows[key]=rows[key]||[]).push(it);});
-   var aoa=Object.keys(rows).map(Number).sort(function(a,b){return b-a;}).map(function(k){
-    return rows[k].sort(function(a,b){return a.x-b.x;}).map(function(it){return it.str;});});
-   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa.length?aoa:[['(no text found)']]),'Page '+(pi+1));});
+ try{var pages=await oPdfTextPages(f),wb=XLSX.utils.book_new(),totalRows=0;
+  pages.forEach(function(items,pi){
+   var aoa=pdfItemsToSingleColumnRows(items);totalRows+=aoa.length;
+   var ws=XLSX.utils.aoa_to_sheet(aoa.length?aoa:[['(no text found)']]);
+   // Har cell lazmi TEXT rakho: warna Excel 00123 ko 123, date ko date, 50% ko 0.5 aur
+   // = se shuru hone wali line ko formula bana kar asal digits badal/remove kar sakta hai.
+   Object.keys(ws).forEach(function(k){if(k.charAt(0)!=='!'){ws[k].t='s';ws[k].z='@';}});
+   var widest=aoa.reduce(function(m,r){return Math.max(m,r[0].length);},20);
+   ws['!cols']=[{wch:Math.min(120,widest+2)}];
+   XLSX.utils.book_append_sheet(wb,ws,'Page '+(pi+1));});
   XLSX.writeFile(wb,'pdf-to-excel.xlsx');
-  O('oPxOut').textContent='Done! Excel file downloaded. Note: text rows are placed in cells approximately — check and tidy columns in Excel.';
+  O('oPxOut').textContent='Done! Excel file downloaded. All text is in one column only (Column A) — '+totalRows+' line(s), each line in its own row. No separate columns were made, and no text or digit was removed: numbers, dates, % and symbols are kept exactly as text.';
  }catch(e){O('oPxOut').textContent='Could not convert this PDF. Scanned image PDFs have no text to extract.';}};
 // Excel to PDF (first sheet, text table)
 if(O('oXpBtn'))O('oXpBtn').onclick=async function(){var f=O('oXpFile').files[0];
