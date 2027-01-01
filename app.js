@@ -260,6 +260,182 @@ function pdfSplitSpacedSegments(allLines){
   if(idx>=0)h.line.segments.splice.apply(h.line.segments,[idx,1].concat(aligned));
  });
 }
+// Header ke mutabiq data: jab PDF mein Num | Qty jaisa header mile to columns
+// header ki jagah se bante hain, andazay wali clustering se nahi. Is se header
+// ek item ("Num Qty") ho ya data ek item ("16887 540.00") ho, phir bhi Num
+// apne column mein aur Qty apne column mein jata hai — head ke neeche wohi data.
+function pdfHeaderDrivenRows(allLines){
+ var KNOWN={date:1,type:1,num:1,number:1,name:1,customer:1,memo:1,description:1,
+  qty:1,quantity:1,price:1,rate:1,amount:1,balance:1,debit:1,credit:1,total:1,
+  item:1,code:1,unit:1,weight:1,tax:1,discount:1,ref:1,reference:1,id:1,sr:1,
+  no:1,account:1,invoice:1,status:1,city:1,phone:1,sales:1,paid:1,due:1,
+  opening:1,closing:1,particulars:1,details:1,product:1,service:1,address:1,
+  email:1,vat:1,gst:1,subtotal:1,received:1,payment:1,method:1,terms:1,
+  project:1,employee:1,department:1,designation:1,salary:1,allowance:1,
+  deduction:1,net:1,gross:1,basic:1,present:1,absent:1,leave:1,late:1,
+  marks:1,grade:1,subject:1,class:1,roll:1,section:1,gender:1,age:1};
+ var PHRASE={'sales price':1,'unit price':1,'total amount':1,'customer name':1,
+  'invoice number':1,'invoice no':1,'due date':1,'payment method':1,
+  'account name':1,'item name':1,'product name':1,'employee name':1,
+  'roll no':1,'sr no':1,'serial no':1,'phone number':1,'net amount':1,
+  'gross amount':1,'opening balance':1,'closing balance':1};
+ var NUM=/^-?[$€£¥]?\d[\d,]*(\.\d+)?%?$/;
+ function toks(text){var out=[],re=/\S+/g,m;
+  while((m=re.exec(text))!==null)out.push({text:m[0],index:m.index});return out;}
+ function norm(t){return t.toLowerCase().replace(/[^a-z]/g,'');}
+ function isKnownSeg(sg){var ts=toks(sg.text);
+  return ts.length>0&&ts.length<=3&&ts.every(function(t){return KNOWN[norm(t.text)];});}
+ function segParts(sg){
+  var ts=toks(sg.text),width=Math.max(10,sg.end-sg.x);
+  return ts.map(function(t){var x=sg.x+width*(t.index/Math.max(1,sg.text.length));
+   return{text:t.text,x:x,end:x+width*(t.text.length/Math.max(1,sg.text.length))};});
+ }
+ // Header line dhoondo: known header alfaaz, aur us ke baad numeric data rows.
+ var best=null;
+ allLines.forEach(function(line,li){
+  var known=0,total=0;
+  line.segments.forEach(function(sg){toks(sg.text).forEach(function(t){
+   total++;if(KNOWN[norm(t.text)])known++;});});
+  if(known<2||total===0||known/total<0.6)return;
+  var dataRows=0,numericRows=0;
+  for(var j=li+1;j<Math.min(allLines.length,li+40);j++){
+   var segs=allLines[j].segments;
+   if(segs.length>=2)dataRows++;
+   if(segs.some(function(sg){return toks(sg.text).some(function(t){return NUM.test(t.text);});}))numericRows++;
+  }
+  if(dataRows<3||numericRows<3)return;
+  var score=known*10+dataRows;
+  if(!best||score>best.score)best={index:li,score:score};
+ });
+ if(!best)return null;
+ var headerLine=allLines[best.index];
+ // Data rows mein aam tor par kitne segments hain — header split ka faisla is se.
+ var segCounts={};
+ for(var j=best.index+1;j<Math.min(allLines.length,best.index+40);j++){
+  var n=allLines[j].segments.length;segCounts[n]=(segCounts[n]||0)+1;}
+ var modeSegs=0,modeN=0;
+ Object.keys(segCounts).forEach(function(k){
+  if(segCounts[k]>modeN){modeN=segCounts[k];modeSegs=+k;}});
+ var cols=[];
+ headerLine.segments.slice().sort(function(a,b){return a.x-b.x;}).forEach(function(sg){
+  var ts=toks(sg.text);
+  var canSplit=ts.length>=2&&ts.length<=4&&
+   ts.every(function(t){return KNOWN[norm(t.text)];})&&
+   !PHRASE[sg.text.trim().toLowerCase()];
+  // "Num Qty" split karo jab data mein header segments se zyada hisse hon,
+  // ya header akela segment ho. "Sales Price" jaisa phrase ek hi column rahe.
+  if(canSplit&&(headerLine.segments.length===1||modeSegs>headerLine.segments.length)){
+   segParts(sg).forEach(function(p){cols.push(p);});
+  }else cols.push({text:sg.text,x:sg.x,end:sg.end});
+ });
+ if(cols.length<2)return null;
+ cols.sort(function(a,b){return a.x-b.x;});
+ // Har column ki had: padosi header centers ke darmiyan wali jagah.
+ cols.forEach(function(c){c.center=(c.x+c.end)/2;});
+ cols.forEach(function(c,i){
+  c.left=i===0?-Infinity:(cols[i-1].center+c.center)/2;
+  c.right=i===cols.length-1?Infinity:(c.center+cols[i+1].center)/2;
+ });
+ function colForStart(x){
+  var idx=0;cols.forEach(function(c,i){if(x>=c.left)idx=i;});return idx;
+ }
+ function bestCol(sg,used){
+  var bestI=0,bestScore=-Infinity;
+  cols.forEach(function(c,i){
+   var overlap=Math.min(sg.end,c.right)-Math.max(sg.x,c.left);
+   var score=overlap;
+   if(Math.abs(sg.x-c.x)<=12)score+=40;          // head ke start ke neeche
+   if(Math.abs(sg.end-c.end)<=12)score+=25;      // right-aligned number
+   if(sg.x>=c.left&&sg.x<c.right)score+=20;
+   if(used&&used[i])score-=100000;               // ek row ke do hisse, do column
+   if(score>bestScore){bestScore=score;bestI=i;}
+  });
+  return bestI;
+ }
+ function expandNumeric(sg){
+  // Ek segment mein do number aur woh do header column mein phaila ho:
+  // "16887 540.00" -> 16887 | 540.00 (head ke mutabiq).
+  var ts=toks(sg.text);
+  if(ts.length<2)return[sg];
+  var numeric=ts.filter(function(t){return NUM.test(t.text);});
+  if(numeric.length<2)return[sg];
+  var parts=segParts(sg);
+  var mapped=parts.map(function(p){return colForStart((p.x+p.end)/2);});
+  var distinct={};mapped.forEach(function(i){distinct[i]=1;});
+  if(Object.keys(distinct).length<2){
+   // Jagah ka andaza tang ho to tartib se agle column mein rakho,
+   // lekin sirf jab segment header ke do column ke darmiyan phaila ho.
+   var first=colForStart(sg.x);
+   if(first+numeric.length-1>=cols.length)return[sg];
+   return parts;
+  }
+  return parts;
+ }
+ var headerKey=cols.map(function(c){return norm(c.text);}).join('|');
+ var rows=[];
+ allLines.forEach(function(line,li){
+  var row=cols.map(function(){return '';});
+  var lineKey=line.segments.map(function(sg){return norm(sg.text);}).join('|');
+  var lineToks=[];
+  line.segments.forEach(function(sg){toks(sg.text).forEach(function(t){lineToks.push(norm(t.text));});});
+  if(li===best.index||lineToks.join('|')===headerKey){
+   cols.forEach(function(c,i){row[i]=c.text;});
+   rows.push(row);return;
+  }
+  if(li<best.index){
+   // Title line poori ek cell mein (Sales by Customer Detail toote nahi),
+   // us column mein jahan se line shuru hoti hai.
+   var titleSegs=line.segments.slice().sort(function(a,b){return a.x-b.x;});
+   if(titleSegs.length){
+    var tidx=colForStart(titleSegs[0].x);
+    row[tidx]=titleSegs.map(function(sg){return sg.text;}).join(' ');
+   }
+   rows.push(row);return;
+  }
+  var segs=[];
+  line.segments.slice().sort(function(a,b){return a.x-b.x;}).forEach(function(sg){
+   expandNumeric(sg).forEach(function(p){segs.push(p);});
+  });
+  if(segs.length===1){
+   var only=segs[0],idx1=colForStart(only.x);
+   row[idx1]=only.text;rows.push(row);return;
+  }
+  // Tartib barqarar rakh kar behtareen column assignment: ABC FSD jaisay do
+  // alfaaz ek hi Customer column mein rahen, Num/Qty/Amount agay na dhakelen.
+  function segCost(sg,c){
+   var overlap=Math.min(sg.end,c.right)-Math.max(sg.x,c.left);
+   var cost=-overlap;
+   if(Math.abs(sg.x-c.x)<=12)cost-=40;
+   if(Math.abs(sg.end-c.end)<=12)cost-=25;
+   if(sg.x>=c.left&&sg.x<c.right)cost-=20;
+   cost+=Math.abs((sg.x+sg.end)/2-c.center)*0.15;
+   return cost;
+  }
+  var INF=1e18,dp=[],back=[];
+  segs.forEach(function(sg,i){
+   dp.push([]);back.push([]);
+   cols.forEach(function(c,j){
+    if(i===0){dp[i][j]=segCost(sg,c);back[i][j]=-1;return;}
+    var bestV=INF,bestK=-1;
+    for(var k=0;k<=j;k++){
+     var v=dp[i-1][k]+segCost(sg,c)+(k===j?90:0);
+     if(v<bestV){bestV=v;bestK=k;}
+    }
+    dp[i][j]=bestV;back[i][j]=bestK;
+   });
+  });
+  var assign=[],lastJ=0;
+  for(var j2=1;j2<cols.length;j2++)
+   if(dp[segs.length-1][j2]<dp[segs.length-1][lastJ])lastJ=j2;
+  for(var i2=segs.length-1;i2>=0;i2--){assign[i2]=lastJ;lastJ=back[i2][lastJ];}
+  segs.forEach(function(sg,i3){
+   var idx=assign[i3];
+   row[idx]=row[idx]?(row[idx]+' '+sg.text):sg.text;
+  });
+  rows.push(row);
+ });
+ return rows;
+}
 // Sab pages ki lines ko ek hi table (rows x columns) mein badlo.
 function pdfPagesToTableRows(pages){
  var rawLines=[];
@@ -270,6 +446,8 @@ function pdfPagesToTableRows(pages){
  pdfSplitSpacedSegments(allLines);
  allLines=allLines.filter(function(l){return l.segments.length;});
  if(!allLines.length)return[];
+ var headerRows=pdfHeaderDrivenRows(allLines);
+ if(headerRows&&headerRows.length)return headerRows;
  var rtlLines=allLines.filter(function(l){return l.rtl;}).length>allLines.length/2;
  // Column ki jagah un lines se seekho jin mein 2+ cells hain (asal table lines).
  var candidates=[];
