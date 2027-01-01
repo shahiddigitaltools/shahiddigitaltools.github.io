@@ -182,3 +182,10 @@ header .logo .logotext small{display:flex;align-items:center;gap:10px;color:#e2e
 header .logo .logotext small::before{content:"";width:34px;height:3px;border-radius:2px;background:linear-gradient(90deg,#fb923c,#ea580c);flex:none}
 header .logo>span:not(.logotext){background:linear-gradient(90deg,#fb923c,#ea580c);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#f97316}
 @media(max-width:640px){header .logo .logotext small{gap:7px;letter-spacing:3.5px}header .logo .logotext small::before{width:24px}}
+
+
+/* Sample 5 gear name 4K, thora big — 1 Jan 2027 */
+header .logo{display:block;line-height:0;flex:none}
+header .logo .logoimg{display:block;width:540px;max-width:94vw;height:auto;border-radius:0;box-shadow:none}
+@media(max-width:860px){header .logo .logoimg{width:500px;max-width:94vw}}
+@media(max-width:640px){header .logo .logoimg{width:94vw;max-width:430px}}
