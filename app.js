@@ -152,6 +152,114 @@ function pdfSplitGluedSegments(allLines){
    if(med>sg.x+4&&med<sg.end-4)cut=med; // header ka cut data column wali jagah par
    l.segments.splice(i,1,{text:m[1],x:sg.x,end:cut},{text:m[2],x:cut,end:sg.end});i++;}}});
 }
+// Kabhi PDF poori row ek hi item mein bhejta hai: "16887 540.00" ya header
+// "Num Qty" — darmiyan sirf ek space. Aisi row ek hi Excel cell ban jati thi.
+// Agar aisi space wali numeric rows bar bar ayen (table ki pehchan) to har
+// number ko us ke apne asal column mein bant do: 16887 | 540.00, Num | Qty.
+// Aam jumlay (Sales by Customer Detail) nahi tootte, koi digit remove nahi hota.
+function pdfSplitSpacedSegments(allLines){
+ var NUM=/^-?[$€£¥]?\d[\d,]*(\.\d+)?%?$/;
+ var HEADER={num:1,number:1,qty:1,quantity:1,date:1,amount:1,balance:1,debit:1,credit:1,
+  rate:1,price:1,total:1,item:1,code:1,name:1,customer:1,description:1,unit:1,weight:1,
+  tax:1,discount:1,ref:1,reference:1,id:1,sr:1,no:1,account:1,invoice:1,type:1,
+  status:1,city:1,phone:1};
+ function tokensOf(text){
+  var toks=[],re=/\S+/g,m;
+  while((m=re.exec(text))!==null)toks.push({text:m[0],index:m.index});
+  return toks;
+ }
+ function analyse(sg){
+  var toks=tokensOf(sg.text);
+  if(toks.length<2)return null;
+  var run=0;
+  for(var i=toks.length-1;i>=0;i--){
+   if(!NUM.test(toks[i].text))break;
+   run++;
+  }
+  if(run<2)return null;
+  var numeric=toks.slice(toks.length-run);
+  var hasDecimal=numeric.some(function(t){return /[.,]\d/.test(t.text);});
+  // Poora segment number ho to integer Qty bhi chalega; text ke baad walay
+  // number tabhi column hain jab un mein decimal/comma wala amount ho
+  // (December 1 - 25, 2026 jaisi title line is se nahi toot ti).
+  if(run<toks.length&&!hasDecimal)return null;
+  return{toks:toks,run:run};
+ }
+ function isHeader(sg){
+  var toks=tokensOf(sg.text);
+  return toks.length>=2&&toks.length<=4&&
+   toks.every(function(t){return HEADER[t.text.toLowerCase().replace(/[^a-z]/g,'')];});
+ }
+ var cand=[],headers=[];
+ allLines.forEach(function(l){l.segments.forEach(function(sg){
+  var a=analyse(sg);
+  if(a)cand.push({line:l,seg:sg,info:a});
+  else if(isHeader(sg))headers.push({line:l,seg:sg});
+ });});
+ if(!cand.length)return;
+ // Table ki pehchan: ya to aisi rows bar bar ayen, ya upar Num Qty jaisa
+ // header ho jo in rows ki jagah par ho. Ek akeli numeric line nahi tootti.
+ var ranges=cand.map(function(c){return{x:c.seg.x,end:c.seg.end};});
+ var headerNear=headers.some(function(h){
+  return ranges.some(function(r){return h.seg.x<r.end+20&&h.seg.end>r.x-20;});});
+ if(cand.length<3&&!headerNear)return;
+ var runCounts={},modeRun=0,modeCount=0;
+ cand.forEach(function(c){
+  runCounts[c.info.run]=(runCounts[c.info.run]||0)+1;
+  if(runCounts[c.info.run]>modeCount){modeCount=runCounts[c.info.run];modeRun=c.info.run;}
+ });
+ function splitSeg(sg,parts){ // parts: [{text,index}] asal text mein position ke sath
+  var width=sg.end-sg.x;
+  if(!(width>0))width=Math.max(60,sg.text.length*6);
+  var out=[],prevX=-Infinity;
+  parts.forEach(function(p,i){
+   var x=sg.x+width*(p.index/sg.text.length);
+   var end=sg.x+width*((p.index+p.text.length)/sg.text.length);
+   // Column clustering ko alag jagah chahiye: hisse boht qareeb hon to
+   // doosre hisse ko thora aage rakho taake woh pehle column mein na mile.
+   if(x<prevX+16)x=prevX+16;
+   if(end<x+12)end=x+12;
+   out.push({text:p.text,x:x,end:end});
+   prevX=x;
+  });
+  return out;
+ }
+ cand.forEach(function(c){
+  var toks=c.info.toks,prefixCount=toks.length-c.info.run,parts=[];
+  if(prefixCount>0){
+   var prefixText=c.seg.text.slice(0,toks[prefixCount].index).trim();
+   if(prefixText)parts.push({text:prefixText,index:0});
+  }
+  toks.slice(prefixCount).forEach(function(t){parts.push(t);});
+  c.out=splitSeg(c.seg,parts);
+  var idx=c.line.segments.indexOf(c.seg);
+  if(idx>=0)c.line.segments.splice.apply(c.line.segments,[idx,1].concat(c.out));
+ });
+ // Header bhi usi tarah alag column mein: "Num Qty" -> Num | Qty.
+ // Sirf tab jab header ke hisse data column jitne hon aur jagah bhi wahi ho,
+ // taake Distribution 2 / Sales by Customer Detail jaisi title na toote.
+ headers.forEach(function(h){
+  var toks=tokensOf(h.seg.text);
+  if(toks.length!==modeRun)return;
+  if(!ranges.some(function(r){return h.seg.x<r.end+20&&h.seg.end>r.x-20;}))return;
+  // Header ke hisse data column wali asal jagah par rakho: "Num Qty" ki
+  // apni width data se chhoti hoti hai, warna Qty header ek column mein aur
+  // Qty data doosre column mein chala jata hai.
+  var aligned=toks.map(function(t,i){
+   var xs=[],ends=[];
+   cand.forEach(function(c){
+    if(c.info.run!==modeRun||!c.out)return;
+    var part=c.out[c.out.length-modeRun+i];
+    if(part){xs.push(part.x);ends.push(part.end);}
+   });
+   xs.sort(function(a,b){return a-b;});ends.sort(function(a,b){return a-b;});
+   var med=function(arr){return arr.length?arr[Math.floor(arr.length/2)]:h.seg.x;};
+   return{text:t.text,x:med(xs),end:Math.max(med(ends),med(xs)+12)};
+  });
+  var idx=h.line.segments.indexOf(h.seg);
+  if(idx>=0)h.line.segments.splice.apply(h.line.segments,[idx,1].concat(aligned));
+ });
+}
 // Sab pages ki lines ko ek hi table (rows x columns) mein badlo.
 function pdfPagesToTableRows(pages){
  var rawLines=[];
@@ -159,6 +267,7 @@ function pdfPagesToTableRows(pages){
  var boundaries=pdfLearnBoundaries(rawLines);
  var allLines=rawLines.map(function(line){return pdfLineToSegments(line,boundaries);});
  pdfSplitGluedSegments(allLines);
+ pdfSplitSpacedSegments(allLines);
  allLines=allLines.filter(function(l){return l.segments.length;});
  if(!allLines.length)return[];
  var rtlLines=allLines.filter(function(l){return l.rtl;}).length>allLines.length/2;
@@ -186,6 +295,10 @@ function pdfPagesToTableRows(pages){
   cols.forEach(function(c,i){
    var overlap=Math.min(sg.end,c.maxEnd)-Math.max(sg.x,c.minX);
    var score=overlap>0?-overlap:Math.min(Math.abs(sg.x-c.minX),Math.abs(sg.end-c.maxEnd));
+   // Jo segment kisi column ke bilkul start se shuru ho woh usi column ka hai,
+   // chahe lambi title line aage walay column tak phaili ho (Sales by Customer
+   // Detail Num walay column mein rahe, Qty walay mein na jaye).
+   if(!rtlLines&&Math.abs(sg.x-c.minX)<=10)score-=10000;
    if(score<bestScore){bestScore=score;best=i;}});
   return rtlLines?(cols.length-1-best):best;
  }
