@@ -174,3 +174,11 @@ img{max-width:100%}
  .tool{padding:18px 14px}
  textarea,input,select{font-size:16px}
 }
+
+/* Name design 1 Jan 2027 — Shahid Digital white, Tools orange gradient, baqi same */
+header .logo .logotext{color:#fff;font-weight:900;letter-spacing:-.4px;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+header .logo .logotext b{background:linear-gradient(90deg,#fb923c,#f97316 55%,#ea580c);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#f97316;font-weight:900}
+header .logo .logotext small{display:flex;align-items:center;gap:10px;color:#e2e8f0;letter-spacing:5px;font-weight:700;text-shadow:none}
+header .logo .logotext small::before{content:"";width:34px;height:3px;border-radius:2px;background:linear-gradient(90deg,#fb923c,#ea580c);flex:none}
+header .logo>span:not(.logotext){background:linear-gradient(90deg,#fb923c,#ea580c);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#f97316}
+@media(max-width:640px){header .logo .logotext small{gap:7px;letter-spacing:3.5px}header .logo .logotext small::before{width:24px}}
