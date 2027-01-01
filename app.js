@@ -354,3 +354,383 @@ if(G('nRepCopy'))G('nRepCopy').onclick=function(){nCopy(G('nRepOut').textContent
 if(G('nRevBtn'))G('nRevBtn').onclick=function(){G('nRevOut').textContent=G('nRevText').value.split('').reverse().join('');};
 if(G('nRevCopy'))G('nRevCopy').onclick=function(){nCopy(G('nRevOut').textContent);};
 }
+
+// ===== Office tools (added 1 Jan 2027) — all run in the browser =====
+function oHours(start,end,breakMin){var p=function(t){var a=(''+t).split(':');return (+a[0])*60+(+a[1]||0);};
+ var s=p(start),e=p(end);if(isNaN(s)||isNaN(e))return null;if(e<=s)e+=1440;
+ var mins=e-s-(+breakMin||0);return mins>0?mins/60:null;}
+function oOvertime(hours,normal,rate,multi){var ot=Math.max(0,hours-normal);
+ return{normalHours:Math.min(hours,normal),otHours:ot,normalPay:Math.min(hours,normal)*rate,otPay:ot*rate*multi,total:Math.min(hours,normal)*rate+ot*rate*multi};}
+function oLeave(total,used,carry){var bal=(+total||0)+(+carry||0)-(+used||0);return{balance:bal};}
+function oWorkDays(from,to){var a=new Date(from),b=new Date(to);if(isNaN(a)||isNaN(b)||b<a)return null;
+ var n=0,d=new Date(a);while(d<=b){var w=d.getDay();if(w!==0&&w!==6)n++;d.setDate(d.getDate()+1);}return n;}
+function oSalarySlip(basic,allow,deduct){return{gross:(+basic||0)+(+allow||0),net:(+basic||0)+(+allow||0)-(+deduct||0)};}
+if(typeof module!=='undefined'&&module.exports){Object.assign(module.exports,{oHours:oHours,oOvertime:oOvertime,oLeave:oLeave,oWorkDays:oWorkDays,oSalarySlip:oSalarySlip});}
+
+if(typeof document!=='undefined'){
+var O=function(id){return document.getElementById(id);};
+function oEsc(s){return (''+(s||'')).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+function oCopy(t){if(navigator.clipboard)navigator.clipboard.writeText(t);}
+function oDl(name,blob){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},4000);}
+function oMoney(n){return (+n).toLocaleString(undefined,{maximumFractionDigits:2});}
+function oPrint(title,body){var w=window.open('','_blank');if(!w)return;
+ w.document.write('<html><head><title>'+title+'</title><style>body{font-family:Arial;padding:36px;color:#17233b;line-height:1.6}h1{color:#0b1f3a}table{width:100%;border-collapse:collapse}td,th{border:1px solid #cbd5e1;padding:8px;text-align:left}.tot{font-size:19px;font-weight:bold}.bar{background:#f97316;height:16px;border-radius:4px}</style></head><body>'+body+'<script>window.onload=function(){window.print()}<\/script></body></html>');w.document.close();}
+function oLines(v){return (v||'').split(/\n/).map(function(s){return s.trim();}).filter(Boolean);}
+function oToday(){return new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});}
+
+// Meeting agenda
+if(O('oAgBtn'))O('oAgBtn').onclick=function(){var items=oLines(O('oAgItems').value);
+ var txt='MEETING AGENDA\n'+O('oAgTitle').value+'\nDate: '+O('oAgDate').value+'  Time: '+O('oAgTime').value+'\nAttendees: '+O('oAgPeople').value+'\n\n'+
+ items.map(function(x,i){return (i+1)+'. '+x;}).join('\n')+'\n\nPlease come prepared. Thank you.';
+ O('oAgOut').textContent=txt;};
+if(O('oAgCopy'))O('oAgCopy').onclick=function(){oCopy(O('oAgOut').textContent);};
+if(O('oAgPrint'))O('oAgPrint').onclick=function(){oPrint('Meeting Agenda','<h1>Meeting Agenda</h1><pre style="font-family:Arial;white-space:pre-wrap">'+oEsc(O('oAgOut').textContent)+'</pre>');};
+// Meeting minutes
+if(O('oMinBtn'))O('oMinBtn').onclick=function(){
+ var txt='MEETING MINUTES\n'+O('oMinTitle').value+'\nDate: '+O('oMinDate').value+'\nAttendees: '+O('oMinPeople').value+
+ '\n\nDiscussion:\n'+O('oMinDiscuss').value+'\n\nDecisions:\n'+oLines(O('oMinDecide').value).map(function(x){return '- '+x;}).join('\n')+
+ '\n\nAction items:\n'+oLines(O('oMinActions').value).map(function(x){return '- '+x;}).join('\n');
+ O('oMinOut').textContent=txt;};
+if(O('oMinCopy'))O('oMinCopy').onclick=function(){oCopy(O('oMinOut').textContent);};
+if(O('oMinPrint'))O('oMinPrint').onclick=function(){oPrint('Meeting Minutes','<h1>Meeting Minutes</h1><pre style="font-family:Arial;white-space:pre-wrap">'+oEsc(O('oMinOut').textContent)+'</pre>');};
+// Timesheet
+if(O('oTsBtn'))O('oTsBtn').onclick=function(){var rows=oLines(O('oTsRows').value),total=0,lines=[];
+ rows.forEach(function(r){var p=r.split(',').map(function(s){return s.trim();});
+  var h=oHours(p[1],p[2],p[3]);if(h!==null){total+=h;lines.push(p[0]+': '+h.toFixed(2)+' hours');}});
+ var rate=+O('oTsRate').value||0;
+ O('oTsOut').textContent=lines.length?lines.join('\n')+'\n\nTotal hours: '+total.toFixed(2)+(rate?'\nPay at '+oMoney(rate)+'/hour: '+oMoney(total*rate):''):'Enter rows like: Monday, 09:00, 17:00, 30';};
+if(O('oTsCopy'))O('oTsCopy').onclick=function(){oCopy(O('oTsOut').textContent);};
+// Overtime
+if(O('oOtBtn'))O('oOtBtn').onclick=function(){var r=oOvertime(+O('oOtHours').value||0,+O('oOtNormal').value||0,+O('oOtRate').value||0,+O('oOtMulti').value||1.5);
+ O('oOtOut').textContent='Normal hours: '+r.normalHours+'  |  Overtime hours: '+r.otHours+'\nNormal pay: '+oMoney(r.normalPay)+'\nOvertime pay: '+oMoney(r.otPay)+'\nTotal pay: '+oMoney(r.total);};
+// Leave calculator
+if(O('oLvBtn'))O('oLvBtn').onclick=function(){var r=oLeave(O('oLvTotal').value,O('oLvUsed').value,O('oLvCarry').value);
+ var wd=oWorkDays(O('oLvFrom').value,O('oLvTo').value);
+ O('oLvOut').textContent='Leave balance remaining: '+r.balance+' day(s)'+(wd!==null?'\nWorking days in selected leave dates: '+wd+' (weekends excluded)':'');};
+// Business letter
+if(O('oBlBtn'))O('oBlBtn').onclick=function(){
+ var txt=O('oBlFrom').value+'\n'+oToday()+'\n\nTo: '+O('oBlTo').value+'\nSubject: '+O('oBlSubject').value+'\n\nDear '+O('oBlDear').value+',\n\n'+O('oBlBody').value+'\n\nKind regards,\n'+O('oBlFrom').value;
+ O('oBlOut').textContent=txt;};
+if(O('oBlCopy'))O('oBlCopy').onclick=function(){oCopy(O('oBlOut').textContent);};
+if(O('oBlPrint'))O('oBlPrint').onclick=function(){oPrint('Business Letter','<pre style="font-family:Arial;white-space:pre-wrap;font-size:16px">'+oEsc(O('oBlOut').textContent)+'</pre>');};
+// Email signature
+if(O('oEsBtn'))O('oEsBtn').onclick=function(){
+ var name=O('oEsName').value,title=O('oEsTitle').value,comp=O('oEsCompany').value,phone=O('oEsPhone').value,email=O('oEsEmail').value,web=O('oEsWeb').value;
+ var html='<div style="font-family:Arial;color:#17233b"><b style="color:#0b1f3a;font-size:16px">'+oEsc(name)+'</b><br>'+oEsc(title)+(comp?' | '+oEsc(comp):'')+
+ '<br>'+(phone?'📞 '+oEsc(phone)+'  ':'')+(email?'✉️ '+oEsc(email):'')+(web?'<br>🌐 '+oEsc(web):'')+'</div>';
+ O('oEsPreview').innerHTML=html;O('oEsOut').textContent=html;
+ O('oEsPlain').textContent=name+'\n'+title+(comp?' | '+comp:'')+'\n'+phone+'  '+email+'\n'+web;};
+if(O('oEsCopy'))O('oEsCopy').onclick=function(){oCopy(O('oEsOut').textContent);};
+// Cover letter
+if(O('oClBtn'))O('oClBtn').onclick=function(){
+ var txt='Dear Hiring Manager,\n\nI am writing to apply for the position of '+O('oClJob').value+' at '+O('oClCompany').value+
+ '. With experience in '+O('oClSkills').value+', I believe I can contribute positively to your team.\n\n'+O('oClBody').value+
+ '\n\nI would welcome the opportunity to discuss how my skills fit your needs. Thank you for your time and consideration.\n\nKind regards,\n'+O('oClName').value+'\n'+O('oClContact').value;
+ O('oClOut').textContent=txt;};
+if(O('oClCopy'))O('oClCopy').onclick=function(){oCopy(O('oClOut').textContent);};
+if(O('oClPrint'))O('oClPrint').onclick=function(){oPrint('Cover Letter','<pre style="font-family:Arial;white-space:pre-wrap;font-size:16px">'+oEsc(O('oClOut').textContent)+'</pre>');};
+// Resignation letter
+if(O('oRlBtn'))O('oRlBtn').onclick=function(){
+ var txt=oToday()+'\n\nDear '+O('oRlManager').value+',\n\nPlease accept this letter as formal notice of my resignation from my position as '+O('oRlJob').value+
+ ' at '+O('oRlCompany').value+'. My last working day will be '+O('oRlDate').value+'.\n\nThank you for the opportunities for professional and personal development that you have provided me. I appreciate the support of the team and will do my best to hand over my duties smoothly.\n\nKind regards,\n'+O('oRlName').value;
+ O('oRlOut').textContent=txt;};
+if(O('oRlCopy'))O('oRlCopy').onclick=function(){oCopy(O('oRlOut').textContent);};
+if(O('oRlPrint'))O('oRlPrint').onclick=function(){oPrint('Resignation Letter','<pre style="font-family:Arial;white-space:pre-wrap;font-size:16px">'+oEsc(O('oRlOut').textContent)+'</pre>');};
+// Salary slip
+if(O('oSsBtn'))O('oSsBtn').onclick=function(){var basic=+O('oSsBasic').value||0,allow=+O('oSsAllow').value||0,ded=+O('oSsDeduct').value||0;
+ var r=oSalarySlip(basic,allow,ded);
+ O('oSsOut').textContent='Gross salary: '+oMoney(r.gross)+'\nNet salary: '+oMoney(r.net);
+ oPrint('Salary Slip','<h1>Salary Slip — '+oEsc(O('oSsMonth').value)+'</h1><p><b>Company:</b> '+oEsc(O('oSsCompany').value)+'<br><b>Employee:</b> '+oEsc(O('oSsName').value)+'</p>'+
+ '<table><tr><th>Item</th><th>Amount</th></tr><tr><td>Basic salary</td><td>'+oMoney(basic)+'</td></tr><tr><td>Allowances</td><td>'+oMoney(allow)+'</td></tr>'+
+ '<tr><td>Deductions</td><td>- '+oMoney(ded)+'</td></tr><tr><td><b>Net salary</b></td><td><b>'+oMoney(r.net)+'</b></td></tr></table>'+
+ '<p>Amount in words: '+((typeof nNumWords==='function')?nNumWords(r.net):r.net)+' only</p><br><p>Signature: __________________</p>');};
+// Attendance sheet
+if(O('oAtBtn'))O('oAtBtn').onclick=function(){var names=oLines(O('oAtNames').value),month=O('oAtMonth').value;
+ var parts=month.split('-'),days=parts.length===2?new Date(+parts[0],+parts[1],0).getDate():31;
+ var head='<tr><th>Name</th>';for(var d=1;d<=days;d++)head+='<th>'+d+'</th>';head+='</tr>';
+ var rows=names.map(function(n){var r='<tr><td>'+oEsc(n)+'</td>';for(var i=0;i<days;i++)r+='<td></td>';return r+'</tr>';}).join('');
+ O('oAtOut').textContent='Attendance sheet for '+names.length+' person(s), '+days+' days — print window opened.';
+ oPrint('Attendance Sheet','<h1>Attendance Sheet — '+oEsc(month)+'</h1><p>'+oEsc(O('oAtCompany').value)+'</p><table>'+head+rows+'</table><p>Mark P = Present, A = Absent, L = Leave</p>');};
+// Project timeline / Gantt
+if(O('oGtBtn'))O('oGtBtn').onclick=function(){var rows=oLines(O('oGtRows').value),tasks=[];
+ rows.forEach(function(r){var p=r.split(',').map(function(s){return s.trim();});
+  if(p.length>=3)tasks.push({name:p[0],start:new Date(p[1]),end:new Date(p[2])});});
+ tasks=tasks.filter(function(t){return !isNaN(t.start)&&!isNaN(t.end);});
+ if(!tasks.length){O('oGtOut').textContent='Enter rows like: Design, 2027-01-05, 2027-01-12';return;}
+ var min=Math.min.apply(null,tasks.map(function(t){return t.start;})),max=Math.max.apply(null,tasks.map(function(t){return t.end;}));
+ var span=Math.max(1,(max-min)/864e5);
+ var html='<h1>Project Timeline</h1><table><tr><th>Task</th><th>Start</th><th>End</th><th style="width:45%">Timeline</th></tr>'+
+ tasks.map(function(t){var left=((t.start-min)/864e5/span*100).toFixed(1),width=Math.max(3,((t.end-t.start)/864e5/span*100)).toFixed(1);
+  return '<tr><td>'+oEsc(t.name)+'</td><td>'+t.start.toISOString().slice(0,10)+'</td><td>'+t.end.toISOString().slice(0,10)+
+  '</td><td><div style="margin-left:'+left+'%;width:'+width+'%" class="bar"></div></td></tr>';}).join('')+'</table>';
+ O('oGtOut').textContent=tasks.length+' task(s) — timeline print window opened.';
+ oPrint('Project Timeline',html);};
+// To-do list (saved in this browser only)
+function oTodoLoad(){try{return JSON.parse(localStorage.getItem('sdt-todo')||'[]');}catch(e){return[];}}
+function oTodoRender(){var list=O('oTdList');if(!list)return;var items=oTodoLoad();
+ list.innerHTML=items.map(function(t,i){return '<div style="padding:8px 0;border-bottom:1px solid #e2e8f0"><label style="display:inline;font-weight:400;margin:0"><input type="checkbox" data-td="'+i+'" '+(t.done?'checked':'')+' style="width:auto"> <span style="'+(t.done?'text-decoration:line-through;color:#94a3b8':'')+'">'+oEsc(t.text)+'</span></label> <button type="button" data-tddel="'+i+'" style="float:right">✕</button></div>';}).join('')||'<p>No tasks yet. Add your first task above.</p>';
+ list.querySelectorAll('[data-td]').forEach(function(c){c.onchange=function(){var it=oTodoLoad();it[+c.dataset.td].done=c.checked;localStorage.setItem('sdt-todo',JSON.stringify(it));oTodoRender();};});
+ list.querySelectorAll('[data-tddel]').forEach(function(b){b.onclick=function(){var it=oTodoLoad();it.splice(+b.dataset.tddel,1);localStorage.setItem('sdt-todo',JSON.stringify(it));oTodoRender();};});}
+if(O('oTdBtn')){O('oTdBtn').onclick=function(){var v=O('oTdText').value.trim();if(!v)return;
+ var it=oTodoLoad();it.push({text:v,done:false});localStorage.setItem('sdt-todo',JSON.stringify(it));O('oTdText').value='';oTodoRender();};oTodoRender();}
+// Notes (saved in this browser only)
+if(O('oNtText')){try{O('oNtText').value=localStorage.getItem('sdt-notes')||'';}catch(e){}
+ O('oNtText').addEventListener('input',function(){try{localStorage.setItem('sdt-notes',this.value);O('oNtOut').textContent='Saved in this browser.';}catch(e){}});}
+if(O('oNtDl'))O('oNtDl').onclick=function(){oDl('notes.txt',new Blob([O('oNtText').value],{type:'text/plain'}));};
+if(O('oNtCopy'))O('oNtCopy').onclick=function(){oCopy(O('oNtText').value);};
+// Calendar generator
+if(O('oCalBtn'))O('oCalBtn').onclick=function(){var y=+O('oCalYear').value||2027,m=+O('oCalMonth').value||1;
+ var first=new Date(y,m-1,1),days=new Date(y,m,0).getDate(),startDay=(first.getDay()+6)%7;
+ var name=first.toLocaleString('en-GB',{month:'long'});
+ var cells='';for(var i=0;i<startDay;i++)cells+='<td></td>';
+ for(var d=1;d<=days;d++){cells+='<td style="height:64px;vertical-align:top;font-weight:bold">'+d+'</td>';
+  if((startDay+d)%7===0&&d<days)cells+='</tr><tr>';}
+ O('oCalOut').textContent=name+' '+y+' calendar — print window opened.';
+ oPrint('Calendar','<h1>'+name+' '+y+'</h1><table><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr><tr>'+cells+'</tr></table>');};
+// Barcode generator (JsBarcode CDN)
+if(O('oBcBtn'))O('oBcBtn').onclick=function(){var v=O('oBcText').value.trim();
+ if(!v){O('oBcOut').textContent='Enter text or a product code first.';return;}
+ if(typeof JsBarcode==='undefined'){O('oBcOut').textContent='Barcode library could not load. Check internet and refresh.';return;}
+ try{JsBarcode('#oBcSvg',v,{format:O('oBcFmt').value,displayValue:true,height:70});O('oBcOut').textContent='Barcode ready — download PNG below.';}
+ catch(e){O('oBcOut').textContent='This code is not valid for the selected barcode type. Try CODE128.';}};
+if(O('oBcDl'))O('oBcDl').onclick=function(){var svg=O('oBcSvg');if(!svg||!svg.innerHTML)return;
+ var xml=new XMLSerializer().serializeToString(svg),img=new Image();
+ img.onload=function(){var c=document.createElement('canvas');c.width=img.width*3;c.height=img.height*3;
+  var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+  c.toBlob(function(b){oDl('barcode.png',b);},'image/png');};
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);};
+// Label generator
+if(O('oLbBtn'))O('oLbBtn').onclick=function(){var n=Math.min(60,Math.max(1,+O('oLbCount').value||12));
+ var one='<div style="border:1px dashed #94a3b8;border-radius:8px;padding:14px;text-align:center"><b style="font-size:18px">'+oEsc(O('oLbTitle').value)+'</b><br>'+oEsc(O('oLbLine1').value)+'<br>'+oEsc(O('oLbLine2').value)+'</div>';
+ O('oLbOut').textContent=n+' label(s) — print window opened.';
+ oPrint('Labels','<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">'+Array(n).fill(one).join('')+'</div>');};
+// Stamp generator
+if(O('oStBtn'))O('oStBtn').onclick=function(){var c=O('oStCanvas'),x=c.getContext('2d');
+ x.clearRect(0,0,c.width,c.height);x.strokeStyle=O('oStColor').value;x.lineWidth=5;
+ x.strokeRect(15,35,c.width-30,c.height-70);x.lineWidth=2;x.strokeRect(27,47,c.width-54,c.height-94);
+ x.fillStyle=O('oStColor').value;x.textAlign='center';
+ x.font='bold 42px Arial';x.fillText((O('oStTop').value||'APPROVED').toUpperCase(),c.width/2,115);
+ x.font='24px Arial';x.fillText(O('oStMid').value||'',c.width/2,155);
+ x.font='20px Arial';x.fillText(O('oStBottom').value||oToday(),c.width/2,190);
+ O('oStOut').textContent='Stamp ready — download PNG below.';};
+if(O('oStDl'))O('oStDl').onclick=function(){O('oStCanvas').toBlob(function(b){oDl('stamp.png',b);},'image/png');};
+
+// PDF helpers for office/conversion tools
+function oPdfLibReady(out){if(typeof PDFLib==='undefined'){O(out).textContent='PDF library could not load. Check internet and refresh.';return false;}return true;}
+function oPdfJsReady(out){if(typeof pdfjsLib==='undefined'){O(out).textContent='PDF reader could not load. Check internet and refresh.';return false;}return true;}
+async function oLoadPdf(file){return PDFLib.PDFDocument.load(await file.arrayBuffer());}
+async function oPdfTextPages(file){var pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,pages=[];
+ for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i),tc=await page.getTextContent();
+  pages.push(tc.items.map(function(it){return {str:it.str,x:it.transform[4],y:it.transform[5]};}));}
+ return pages;}
+// PDF to Excel (text rows -> spreadsheet; layout is approximate, honestly stated)
+if(O('oPxBtn'))O('oPxBtn').onclick=async function(){var f=O('oPxFile').files[0];
+ if(!f){O('oPxOut').textContent='Choose a PDF file first.';return;}
+ if(!oPdfJsReady('oPxOut'))return;
+ if(typeof XLSX==='undefined'){O('oPxOut').textContent='Spreadsheet library could not load.';return;}
+ O('oPxOut').textContent='Reading PDF...';
+ try{var pages=await oPdfTextPages(f),wb=XLSX.utils.book_new();
+  pages.forEach(function(items,pi){var rows={};
+   items.forEach(function(it){var key=Math.round(it.y/4)*4;(rows[key]=rows[key]||[]).push(it);});
+   var aoa=Object.keys(rows).map(Number).sort(function(a,b){return b-a;}).map(function(k){
+    return rows[k].sort(function(a,b){return a.x-b.x;}).map(function(it){return it.str;});});
+   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa.length?aoa:[['(no text found)']]),'Page '+(pi+1));});
+  XLSX.writeFile(wb,'pdf-to-excel.xlsx');
+  O('oPxOut').textContent='Done! Excel file downloaded. Note: text rows are placed in cells approximately — check and tidy columns in Excel.';
+ }catch(e){O('oPxOut').textContent='Could not convert this PDF. Scanned image PDFs have no text to extract.';}};
+// Excel to PDF (first sheet, text table)
+if(O('oXpBtn'))O('oXpBtn').onclick=async function(){var f=O('oXpFile').files[0];
+ if(!f){O('oXpOut').textContent='Choose an Excel or CSV file first.';return;}
+ if(typeof XLSX==='undefined'){O('oXpOut').textContent='Spreadsheet library could not load.';return;}
+ if(!oPdfLibReady('oXpOut'))return;
+ O('oXpOut').textContent='Converting...';
+ try{var wb=XLSX.read(await f.arrayBuffer()),ws=wb.Sheets[wb.SheetNames[0]];
+  var rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+  var doc=await PDFLib.PDFDocument.create(),font=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+  var page=doc.addPage([842,595]),y=550;
+  rows.forEach(function(r){if(y<40){page=doc.addPage([842,595]);y=550;}
+   var line=r.map(function(c){return (''+c).replace(/[^\x20-\x7E]/g,'?');}).join('   |   ');
+   if(line.length>150)line=line.slice(0,150)+'…';
+   page.drawText(line,{x:30,y:y,size:10,font:font});y-=16;});
+  oDl('excel-to-pdf.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
+  O('oXpOut').textContent='Done! PDF downloaded (first sheet, simple text table — colours and exact layout are not kept).';
+ }catch(e){O('oXpOut').textContent='Could not convert this file.';}};
+// PDF to JPG
+if(O('oPjBtn'))O('oPjBtn').onclick=async function(){var f=O('oPjFile').files[0];
+ if(!f){O('oPjOut').textContent='Choose a PDF file first.';return;}
+ if(!oPdfJsReady('oPjOut'))return;
+ O('oPjOut').textContent='Rendering pages...';
+ try{var pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+  var scale=(+O('oPjQuality').value||2);
+  for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i),vp=page.getViewport({scale:scale});
+   var c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+   await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+   await new Promise(function(res){c.toBlob(function(b){oDl('page-'+i+'.jpg',b);setTimeout(res,350);},'image/jpeg',0.92);});
+   O('oPjOut').textContent='Downloaded page '+i+' of '+pdf.numPages+'...';}
+  O('oPjOut').textContent='Done! '+pdf.numPages+' JPG image(s) downloaded.';
+ }catch(e){O('oPjOut').textContent='Could not convert this PDF.';}};
+// HTML to PDF (html2pdf CDN)
+if(O('oHpBtn'))O('oHpBtn').onclick=function(){var html=O('oHpText').value.trim();
+ if(!html){O('oHpOut').textContent='Paste HTML or text first.';return;}
+ if(typeof html2pdf==='undefined'){O('oHpOut').textContent='PDF library could not load. Check internet and refresh.';return;}
+ var box=document.createElement('div');box.style.cssText='font-family:Arial;padding:24px;color:#17233b;line-height:1.6';
+ box.innerHTML=html;O('oHpOut').textContent='Making PDF...';
+ html2pdf().set({margin:10,filename:'html-to-pdf.pdf',image:{type:'jpeg',quality:0.95},
+  html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}}).from(box).save()
+ .then(function(){O('oHpOut').textContent='Done! PDF downloaded.';})
+ .catch(function(){O('oHpOut').textContent='Could not make PDF from this HTML.';});};
+// PDF to HTML (text with basic positioning, approximate layout)
+if(O('oPhBtn'))O('oPhBtn').onclick=async function(){var f=O('oPhFile').files[0];
+ if(!f){O('oPhOut').textContent='Choose a PDF file first.';return;}
+ if(!oPdfJsReady('oPhOut'))return;
+ O('oPhOut').textContent='Reading PDF...';
+ try{var pages=await oPdfTextPages(f),body='';
+  pages.forEach(function(items,pi){body+='<h2>Page '+(pi+1)+'</h2>\n';
+   var rows={};items.forEach(function(it){var k=Math.round(it.y/4)*4;(rows[k]=rows[k]||[]).push(it);});
+   Object.keys(rows).map(Number).sort(function(a,b){return b-a;}).forEach(function(k){
+    body+='<p>'+rows[k].sort(function(a,b){return a.x-b.x;}).map(function(it){return oEsc(it.str);}).join(' ')+'</p>\n';});});
+  var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Converted PDF</title></head><body style="font-family:Arial;line-height:1.6">'+body+'</body></html>';
+  oDl('pdf-to-html.html',new Blob([html],{type:'text/html'}));
+  O('oPhOut').textContent='Done! HTML file downloaded. Note: text only with approximate layout — images and exact design are not kept.';
+ }catch(e){O('oPhOut').textContent='Could not convert this PDF.';}};
+// PDF to PowerPoint (each page becomes a slide image; text not editable)
+if(O('oPptBtn'))O('oPptBtn').onclick=async function(){var f=O('oPptFile').files[0];
+ if(!f){O('oPptOut').textContent='Choose a PDF file first.';return;}
+ if(!oPdfJsReady('oPptOut'))return;
+ if(typeof PptxGenJS==='undefined'){O('oPptOut').textContent='PowerPoint library could not load. Check internet and refresh.';return;}
+ O('oPptOut').textContent='Making slides...';
+ try{var pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+  var pptx=new PptxGenJS();pptx.defineLayout({name:'W',width:10,height:5.63});pptx.layout='W';
+  for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i),vp=page.getViewport({scale:1.6});
+   var c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+   await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+   var slide=pptx.addSlide();
+   slide.addImage({data:c.toDataURL('image/jpeg',0.9),x:0,y:0,w:10,h:5.63});}
+  await pptx.writeFile({fileName:'pdf-to-powerpoint.pptx'});
+  O('oPptOut').textContent='Done! PowerPoint downloaded. Note: each page is a slide image, so text is not editable.';
+ }catch(e){O('oPptOut').textContent='Could not convert this PDF.';}};
+// PowerPoint to PDF (slide text only, via JSZip)
+if(O('oPpBtn'))O('oPpBtn').onclick=async function(){var f=O('oPpFile').files[0];
+ if(!f){O('oPpOut').textContent='Choose a .pptx file first.';return;}
+ if(typeof JSZip==='undefined'){O('oPpOut').textContent='File library could not load. Check internet and refresh.';return;}
+ if(!oPdfLibReady('oPpOut'))return;
+ O('oPpOut').textContent='Reading slides...';
+ try{var zip=await JSZip.loadAsync(await f.arrayBuffer());
+  var names=Object.keys(zip.files).filter(function(n){return /^ppt\/slides\/slide\d+\.xml$/.test(n);})
+   .sort(function(a,b){return (+a.match(/(\d+)/)[1])-(+b.match(/(\d+)/)[1]);});
+  if(!names.length)throw new Error('no slides');
+  var doc=await PDFLib.PDFDocument.create(),font=await doc.embedFont(PDFLib.StandardFonts.Helvetica),
+      bold=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+  for(var s=0;s<names.length;s++){var xml=await zip.files[names[s]].async('string');
+   var texts=[];xml.replace(/<a:t>([^<]*)<\/a:t>/g,function(m,t){texts.push(t);return m;});
+   var page=doc.addPage([842,595]),y=540;
+   page.drawText('Slide '+(s+1),{x:40,y:y,size:18,font:bold});y-=34;
+   texts.forEach(function(t){var line=t.replace(/[^\x20-\x7E]/g,'?');
+    while(line.length>110){page.drawText(line.slice(0,110),{x:40,y:y,size:12,font:font});y-=20;line=line.slice(110);}
+    if(y<50){page=doc.addPage([842,595]);y=540;}
+    page.drawText(line,{x:40,y:y,size:12,font:font});y-=20;});}
+  oDl('powerpoint-to-pdf.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
+  O('oPpOut').textContent='Done! PDF downloaded. Note: slide text only — images, colours and exact layout are not kept.';
+ }catch(e){O('oPpOut').textContent='Could not read this PowerPoint file. Use a .pptx file.';}};
+// Compress PDF (render pages smaller; text becomes image)
+if(O('oCpBtn'))O('oCpBtn').onclick=async function(){var f=O('oCpFile').files[0];
+ if(!f){O('oCpOut').textContent='Choose a PDF file first.';return;}
+ if(!oPdfJsReady('oCpOut')||!oPdfLibReady('oCpOut'))return;
+ O('oCpOut').textContent='Compressing... this can take a moment.';
+ try{var pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+  var level=O('oCpLevel').value,scale=level==='high'?1.0:level==='low'?1.8:1.35,
+      quality=level==='high'?0.55:level==='low'?0.85:0.7;
+  var doc=await PDFLib.PDFDocument.create();
+  for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i),vp=page.getViewport({scale:scale});
+   var c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+   await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+   var jpg=await new Promise(function(r){c.toBlob(function(b){b.arrayBuffer().then(r);},'image/jpeg',quality);});
+   var emb=await doc.embedJpg(jpg),orig=page.getViewport({scale:1});
+   var p=doc.addPage([orig.width,orig.height]);
+   p.drawImage(emb,{x:0,y:0,width:orig.width,height:orig.height});}
+  var out=await doc.save();
+  oDl('compressed.pdf',new Blob([out],{type:'application/pdf'}));
+  O('oCpOut').textContent='Done! Original: '+(f.size/1024).toFixed(0)+' KB → Compressed: '+(out.length/1024).toFixed(0)+' KB. Note: pages become images, so text is no longer selectable.';
+ }catch(e){O('oCpOut').textContent='Could not compress this PDF.';}};
+// PDF watermark
+if(O('oWmBtn'))O('oWmBtn').onclick=async function(){var f=O('oWmFile').files[0];
+ if(!f){O('oWmOut').textContent='Choose a PDF file first.';return;}
+ if(!oPdfLibReady('oWmOut'))return;
+ try{var doc=await oLoadPdf(f),font=await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+  var text=O('oWmText').value||'CONFIDENTIAL';
+  doc.getPages().forEach(function(p){var s=p.getSize();
+   p.drawText(text,{x:s.width/2-font.widthOfTextAtSize(text,44)/2,y:s.height/2,size:44,font:font,
+    color:PDFLib.rgb(0.85,0.3,0.1),opacity:0.22,rotate:PDFLib.degrees(35)});});
+  oDl('watermarked.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
+  O('oWmOut').textContent='Done! Watermark added to every page and downloaded.';
+ }catch(e){O('oWmOut').textContent='Could not add watermark to this PDF.';}};
+// PDF page numbers
+if(O('oPnBtn'))O('oPnBtn').onclick=async function(){var f=O('oPnFile').files[0];
+ if(!f){O('oPnOut').textContent='Choose a PDF file first.';return;}
+ if(!oPdfLibReady('oPnOut'))return;
+ try{var doc=await oLoadPdf(f),font=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+  var pages=doc.getPages(),start=+O('oPnStart').value||1;
+  pages.forEach(function(p,i){var s=p.getSize(),label=''+(start+i);
+   p.drawText(label,{x:s.width/2-font.widthOfTextAtSize(label,12)/2,y:24,size:12,font:font,color:PDFLib.rgb(0.2,0.2,0.2)});});
+  oDl('numbered.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
+  O('oPnOut').textContent='Done! Page numbers added to '+pages.length+' page(s).';
+ }catch(e){O('oPnOut').textContent='Could not add page numbers to this PDF.';}};
+// Sign PDF (draw signature, place on last page)
+var oSignDraw=false;
+if(O('oSgCanvas')){var sc=O('oSgCanvas'),sx=sc.getContext('2d');
+ sx.lineWidth=2.5;sx.lineCap='round';sx.strokeStyle='#17233b';
+ var pos=function(e){var r=sc.getBoundingClientRect();
+  var cx=(e.touches?e.touches[0].clientX:e.clientX),cy=(e.touches?e.touches[0].clientY:e.clientY);
+  return{x:(cx-r.left)*sc.width/r.width,y:(cy-r.top)*sc.height/r.height};};
+ sc.addEventListener('pointerdown',function(e){oSignDraw=true;var p=pos(e);sx.beginPath();sx.moveTo(p.x,p.y);e.preventDefault();});
+ sc.addEventListener('pointermove',function(e){if(!oSignDraw)return;var p=pos(e);sx.lineTo(p.x,p.y);sx.stroke();e.preventDefault();});
+ ['pointerup','pointerleave'].forEach(function(ev){sc.addEventListener(ev,function(){oSignDraw=false;});});}
+if(O('oSgClear'))O('oSgClear').onclick=function(){var c=O('oSgCanvas');c.getContext('2d').clearRect(0,0,c.width,c.height);};
+if(O('oSgBtn'))O('oSgBtn').onclick=async function(){var f=O('oSgFile').files[0];
+ if(!f){O('oSgOut').textContent='Choose a PDF file first, then draw your signature.';return;}
+ if(!oPdfLibReady('oSgOut'))return;
+ try{var doc=await oLoadPdf(f);
+  var png=await new Promise(function(r){O('oSgCanvas').toBlob(function(b){b.arrayBuffer().then(r);},'image/png');});
+  var emb=await doc.embedPng(png),pages=doc.getPages(),page=pages[pages.length-1],s=page.getSize();
+  page.drawImage(emb,{x:s.width-230,y:36,width:190,height:72});
+  var font=await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+  page.drawText('Signed: '+oToday(),{x:s.width-230,y:22,size:9,font:font});
+  oDl('signed.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
+  O('oSgOut').textContent='Done! Signature placed at the bottom-right of the last page.';
+ }catch(e){O('oSgOut').textContent='Could not sign this PDF.';}};
+// OCR image to text (Tesseract.js CDN)
+if(O('oOcrBtn'))O('oOcrBtn').onclick=async function(){var f=O('oOcrFile').files[0];
+ if(!f){O('oOcrOut').textContent='Choose an image with text first.';return;}
+ if(typeof Tesseract==='undefined'){O('oOcrOut').textContent='OCR library could not load. Check internet and refresh.';return;}
+ O('oOcrOut').textContent='Reading text... first time can take a minute.';
+ try{var res=await Tesseract.recognize(f,O('oOcrLang').value);
+  O('oOcrText').value=res.data.text.trim();
+  O('oOcrOut').textContent='Done! Check the text — OCR can make mistakes, especially on blurry photos.';
+ }catch(e){O('oOcrOut').textContent='Could not read text from this image.';}};
+if(O('oOcrCopy'))O('oOcrCopy').onclick=function(){oCopy(O('oOcrText').value);};
+// Document scanner (enhance photo of a document)
+var oScanImg=null;
+if(O('oScFile'))O('oScFile').onchange=function(){var f=this.files[0];if(!f)return;
+ var img=new Image();img.onload=function(){oScanImg=img;oScanRender();};img.src=URL.createObjectURL(f);};
+function oScanRender(){if(!oScanImg)return;var c=O('oScCanvas'),x=c.getContext('2d');
+ var scale=Math.min(1,1000/oScanImg.naturalWidth);
+ c.width=oScanImg.naturalWidth*scale;c.height=oScanImg.naturalHeight*scale;
+ x.drawImage(oScanImg,0,0,c.width,c.height);
+ var d=x.getImageData(0,0,c.width,c.height),px=d.data,level=+O('oScLevel').value||160,contrast=+O('oScContrast').value||40;
+ var factor=(259*(contrast+255))/(255*(259-contrast));
+ for(var i=0;i<px.length;i+=4){var g=0.299*px[i]+0.587*px[i+1]+0.114*px[i+2];
+  g=factor*(g-128)+128;if(O('oScBw').checked)g=g>level?255:0;
+  g=Math.max(0,Math.min(255,g));px[i]=px[i+1]=px[i+2]=g;}
+ x.putImageData(d,0,0);
+ O('oScOut').textContent='Enhanced scan ready — adjust sliders, then download.';}
+['oScLevel','oScContrast','oScBw'].forEach(function(id){if(O(id))O(id).addEventListener('input',oScanRender);});
+if(O('oScDl'))O('oScDl').onclick=function(){if(!oScanImg){O('oScOut').textContent='Choose a document photo first.';return;}
+ O('oScCanvas').toBlob(function(b){oDl('scanned-document.jpg',b);},'image/jpeg',0.92);};
+if(O('oScPdf'))O('oScPdf').onclick=async function(){if(!oScanImg){O('oScOut').textContent='Choose a document photo first.';return;}
+ if(!oPdfLibReady('oScOut'))return;
+ var jpg=await new Promise(function(r){O('oScCanvas').toBlob(function(b){b.arrayBuffer().then(r);},'image/jpeg',0.92);});
+ var doc=await PDFLib.PDFDocument.create(),emb=await doc.embedJpg(jpg);
+ var page=doc.addPage([595,842]),sc=Math.min(555/emb.width,802/emb.height);
+ page.drawImage(emb,{x:(595-emb.width*sc)/2,y:(842-emb.height*sc)/2,width:emb.width*sc,height:emb.height*sc});
+ oDl('scanned-document.pdf',new Blob([await doc.save()],{type:'application/pdf'}));};
+}
