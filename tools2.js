@@ -1919,7 +1919,218 @@ var REELTOOL={
 }
 };
 
-var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL,OFFICE2TOOLS,BGTOOL,MEDIATOOLS,REELTOOL].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
+/* ---------- Thumbnail Maker ---------- */
+var THUMBTOOL={
+'thumbnail-maker':function(){
+ var cv=el('canvas');cv.width=1280;cv.height=720;
+ cv.style.cssText='display:block;width:100%;height:auto;margin:6px 0 4px;border-radius:14px;border:1px solid #d7e0ee;box-shadow:0 10px 28px rgba(11,31,58,.18);background:#0b1f3a';
+ var cap=el('p',null,'Live preview — drag & drop a photo here, or choose one below.');cap.style.cssText='color:#64748b;font-size:14px;margin:0 0 8px';
+ app.appendChild(cv);app.appendChild(cap);
+ var size=field('Thumbnail size',sel([
+  ['1280x720','YouTube best — 1280 × 720 (recommended)'],
+  ['1920x1080','Full HD — 1920 × 1080'],
+  ['3840x2160','4K — 3840 × 2160 (big file)']
+ ],'1280x720'));
+ var title=field('Main title (big text)',area('Your Big\nTitle Here','Type your thumbnail title'));
+ title.rows=2;
+ var subtitle=field('Subtitle (small line, optional)',inp('text','Watch till the end'));
+ var badgeT=field('Badge text (top label, optional)',inp('text','NEW VIDEO'));
+ var channel=field('Channel name (bottom, optional)',inp('text','','e.g. Shahid Digital Tools'));
+ var photo=field('Your photo (optional)',fileIn('image/*'));
+ var pos=field('Photo position',sel([
+  ['right','Right side — text on left (best)'],
+  ['left','Left side — text on right'],
+  ['full','Full background photo'],
+  ['none','No photo — colour background only']
+ ],'right'));
+ var zoom=field('Photo zoom',inp('range',100));zoom.min=100;zoom.max=250;zoom.step=1;
+ var moveX=field('Photo move left / right',inp('range',0));moveX.min=-50;moveX.max=50;moveX.step=1;
+ var moveY=field('Photo move up / down',inp('range',0));moveY.min=-50;moveY.max=50;moveY.step=1;
+ var preset=field('Background style',sel([
+  ['#0b1f3a|#7c3aed','Navy to Purple'],
+  ['#7f1d1d|#111827','Red to Black'],
+  ['#831843|#db2777','Pink'],
+  ['#064e3b|#0d9488','Green to Teal'],
+  ['#0c4a6e|#2563eb','Blue'],
+  ['#111827|#374151','Dark Grey'],
+  ['#7c2d12|#f97316','Orange']
+ ],'#0b1f3a|#7c3aed'));
+ var col1=field('Background colour 1',inp('color','#0b1f3a'));
+ var col2=field('Background colour 2',inp('color','#7c3aed'));
+ var titleCol=field('Title colour',inp('color','#ffffff'));
+ var accent=field('Accent colour (badge, line, highlight)',inp('color','#f97316'));
+ var outline=field('Text outline colour',inp('color','#000000'));
+ [col1,col2,titleCol,accent,outline].forEach(function(c){c.style.height='46px';c.style.padding='4px';});
+ var fontStyle=field('Font style',sel([
+  ['"Arial Black",Arial,sans-serif','Bold Block (Arial Black)'],
+  ['Impact,"Arial Black",sans-serif','Tall Bold (Impact)'],
+  ['Verdana,Arial,sans-serif','Clean Bold (Verdana)'],
+  ['Georgia,serif','Classic (Georgia)'],
+  ['"Trebuchet MS",Arial,sans-serif','Friendly (Trebuchet)']
+ ],'"Arial Black",Arial,sans-serif'));
+ var fontSize=field('Title font size',inp('range',104));fontSize.min=44;fontSize.max=175;fontSize.step=1;
+ var align=field('Text alignment',sel([['left','Left'],['center','Center']],'left'));
+ var upper=field('CAPITAL LETTERS title',inp('checkbox'));upper.checked=true;upper.style.width='auto';
+ var shadow=field('Text shadow',inp('checkbox'));shadow.checked=true;shadow.style.width='auto';
+ var darken=field('Darken full-background photo (%)',inp('range',35));darken.min=0;darken.max=80;darken.step=1;
+ var img=null;
+ function rr(x,px,py,w,h,r){x.beginPath();x.moveTo(px+r,py);x.arcTo(px+w,py,px+w,py+h,r);x.arcTo(px+w,py+h,px,py+h,r);x.arcTo(px,py+h,px,py,r);x.arcTo(px,py,px+w,py,r);x.closePath();}
+ function cover(x,px,py,pw,ph){
+  var z=num(zoom,100)/100;
+  var sc=Math.max(pw/img.naturalWidth,ph/img.naturalHeight)*z;
+  var dw=img.naturalWidth*sc,dh=img.naturalHeight*sc;
+  var dx=px+(pw-dw)/2+num(moveX,0)/100*pw;
+  var dy=py+(ph-dh)/2+num(moveY,0)/100*ph;
+  x.save();x.beginPath();x.rect(px,py,pw,ph);x.clip();
+  x.drawImage(img,dx,dy,dw,dh);x.restore();
+ }
+ function wrap(x,text,maxW){
+  var lines=[];
+  String(text||'').split('\n').forEach(function(part){
+   var words=part.trim().split(/\s+/).filter(Boolean);
+   if(!words.length)return;
+   var line=words[0];
+   for(var i=1;i<words.length;i++){
+    if(x.measureText(line+' '+words[i]).width<=maxW)line+=' '+words[i];
+    else{lines.push(line);line=words[i];}
+   }
+   lines.push(line);
+  });
+  return lines;
+ }
+ function draw(x,W,H){
+  var s=W/1280;
+  var g=x.createLinearGradient(0,0,W,H);
+  g.addColorStop(0,col1.value);g.addColorStop(1,col2.value);
+  x.fillStyle=g;x.fillRect(0,0,W,H);
+  x.globalAlpha=0.14;x.fillStyle='#ffffff';
+  x.beginPath();x.arc(W*0.92,H*0.08,190*s,0,7);x.fill();
+  x.beginPath();x.arc(W*0.05,H*0.98,150*s,0,7);x.fill();
+  x.globalAlpha=1;
+  var hasPhoto=img&&pos.value!=='none';
+  if(hasPhoto&&pos.value==='full'){
+   cover(x,0,0,W,H);
+   x.fillStyle='rgba(0,0,0,'+(num(darken,35)/100)+')';x.fillRect(0,0,W,H);
+  }else if(hasPhoto&&pos.value==='right'){
+   cover(x,W*0.60,0,W*0.40,H);
+   x.fillStyle=accent.value;x.fillRect(W*0.60-8*s,0,8*s,H);
+  }else if(hasPhoto&&pos.value==='left'){
+   cover(x,0,0,W*0.40,H);
+   x.fillStyle=accent.value;x.fillRect(W*0.40,0,8*s,H);
+  }
+  var tx=58*s,tw=W-116*s;
+  if(hasPhoto&&pos.value==='right')tw=W*0.60-116*s;
+  if(hasPhoto&&pos.value==='left'){tx=W*0.40+58*s;tw=W-tx-58*s;}
+  var center=align.value==='center';
+  var ax=center?tx+tw/2:tx;
+  x.textAlign=center?'center':'left';x.textBaseline='top';
+  var y=52*s;
+  var bt=(badgeT.value||'').trim();
+  if(bt){
+   if(upper.checked)bt=bt.toUpperCase();
+   x.font='800 '+Math.round(34*s)+'px Arial,sans-serif';
+   var bw=x.measureText(bt).width+44*s,bh=54*s;
+   var bx=center?ax-bw/2:tx;
+   x.fillStyle=accent.value;rr(x,bx,y,bw,bh,bh/2);x.fill();
+   x.fillStyle='#ffffff';x.textAlign='center';
+   x.fillText(bt,bx+bw/2,y+9*s);
+   x.textAlign=center?'center':'left';
+   y+=bh+26*s;
+  }
+  var t=(title.value||'').trim();
+  if(upper.checked)t=t.toUpperCase();
+  var fs=num(fontSize,104)*s,lines=[];
+  if(t){
+   for(var guard=0;guard<24;guard++){
+    x.font='900 '+Math.round(fs)+'px '+fontStyle.value;
+    lines=wrap(x,t,tw);
+    if(lines.length<=4||fs<=40*s)break;
+    fs-=6*s;
+   }
+   x.font='900 '+Math.round(fs)+'px '+fontStyle.value;
+   x.lineJoin='round';
+   if(shadow.checked){x.shadowColor='rgba(0,0,0,.55)';x.shadowBlur=14*s;x.shadowOffsetY=6*s;}
+   lines.forEach(function(line){
+    x.strokeStyle=outline.value;x.lineWidth=Math.max(2,fs*0.14);
+    x.strokeText(line,ax,y);
+    x.fillStyle=titleCol.value;x.fillText(line,ax,y);
+    y+=fs*1.04;
+   });
+   x.shadowColor='transparent';x.shadowBlur=0;x.shadowOffsetY=0;
+   y+=14*s;
+   x.fillStyle=accent.value;
+   var barW=130*s;
+   x.fillRect(center?ax-barW/2:tx,y,barW,12*s);
+   y+=30*s;
+  }
+  var st=(subtitle.value||'').trim();
+  if(st){
+   var sfs=44*s;
+   x.font='700 '+Math.round(sfs)+'px Arial,sans-serif';
+   if(shadow.checked){x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=10*s;x.shadowOffsetY=4*s;}
+   x.fillStyle='#ffffff';
+   wrap(x,st,tw).slice(0,2).forEach(function(line){x.fillText(line,ax,y);y+=sfs*1.18;});
+   x.shadowColor='transparent';x.shadowBlur=0;x.shadowOffsetY=0;
+  }
+  var ch=(channel.value||'').trim();
+  if(ch){
+   x.font='800 '+Math.round(32*s)+'px Arial,sans-serif';
+   x.fillStyle=accent.value;
+   x.beginPath();x.arc(tx+10*s,H-52*s,10*s,0,7);x.fill();
+   x.fillStyle='rgba(255,255,255,.95)';x.textAlign='left';
+   x.fillText(ch,tx+32*s,H-68*s);
+  }
+  x.textAlign='left';
+ }
+ function drawPreview(){draw(cv.getContext('2d'),1280,720);}
+ var controls=[size,title,subtitle,badgeT,channel,pos,zoom,moveX,moveY,col1,col2,titleCol,accent,outline,fontStyle,fontSize,align,upper,shadow,darken];
+ controls.forEach(function(c){c.addEventListener('input',drawPreview);c.addEventListener('change',drawPreview);});
+ preset.addEventListener('change',function(){
+  var p=preset.value.split('|');col1.value=p[0];col2.value=p[1];drawPreview();
+ });
+ function setPhoto(file){
+  if(!file)return;
+  loadImg(file).then(function(im){
+   img=im;if(pos.value==='none')pos.value='right';
+   drawPreview();
+   out('Photo added: '+im.naturalWidth+' × '+im.naturalHeight+' px. Use Photo zoom and Move sliders to fit the face. Photo stays in your browser, it is not uploaded.');
+  }).catch(function(e){out('Error: '+(e&&e.message||e)+' — choose a JPG or PNG photo.');});
+ }
+ photo.addEventListener('change',function(){setPhoto(photo.files&&photo.files[0]);});
+ cv.addEventListener('dragover',function(e){e.preventDefault();});
+ cv.addEventListener('drop',function(e){e.preventDefault();var f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];setPhoto(f);});
+ function sample(t,st,b,pre,acc){
+  title.value=t;subtitle.value=st;badgeT.value=b;preset.value=pre;
+  var p=pre.split('|');col1.value=p[0];col2.value=p[1];accent.value=acc;
+  drawPreview();out('Sample design applied. Change the title, add your photo, then download.');
+ }
+ btn('Sample: Tech Tips',function(){sample('FREE TOOLS\nEVERY DAY','No sign-up, works in your browser','100% FREE','#0b1f3a|#7c3aed','#f97316');},true);
+ btn('Sample: Story',function(){sample('EMOTIONAL\nSTORY','Watch till the end','NEW STORY','#831843|#db2777','#facc15');},true);
+ btn('Sample: Earn Online',function(){sample('EARN ONLINE\nFROM HOME','Beginner friendly guide','STEP BY STEP','#064e3b|#0d9488','#facc15');},true);
+ btn('Remove Photo',function(){img=null;photo.value='';drawPreview();out('Photo removed. Colour background only.');},true);
+ function download(type){
+  if(!(title.value||'').trim())return out('Add a main title first, then download.');
+  var d=size.value.split('x'),W=+d[0],H=+d[1];
+  var oc=el('canvas');oc.width=W;oc.height=H;
+  draw(oc.getContext('2d'),W,H);
+  oc.toBlob(function(b){
+   if(!b)return out('Error: could not create the image. Try 1280 × 720.');
+   var name='youtube-thumbnail-'+W+'x'+H+(type==='image/png'?'.png':'.jpg');
+   dl(name,b);
+   var msg='Done. Thumbnail ready: '+W+' × '+H+' px, '+fmtMB(b.size)+'. Downloading '+name+'.';
+   if(b.size>2*1048576)msg+=' Note: YouTube thumbnail limit is 2 MB — this file is bigger, so download JPG or use 1280 × 720 for YouTube.';
+   if(W>=3840)msg+=' 4K is best for print or sharing; YouTube itself uses 1280 × 720.';
+   out(msg);
+  },type,type==='image/jpeg'?0.92:undefined);
+ }
+ btn('Download PNG Thumbnail',function(){download('image/png');});
+ btn('Download JPG (YouTube Ready)',function(){download('image/jpeg');});
+ drawPreview();
+ noteM('Free and private: your photo stays in your browser and is never uploaded. YouTube best size is 1280 × 720 (16:9) and the file must be under 2 MB, so JPG is safest for YouTube. 4K 3840 × 2160 is available for print or sharing, but YouTube will shrink it. Keep the title short — 3 to 5 big words get more clicks.');
+}
+};
+
+var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL,OFFICE2TOOLS,BGTOOL,MEDIATOOLS,REELTOOL,THUMBTOOL].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
 if(ALL[slug]){ALL[slug]();finish();}
 else{out('Tool loading…');finish();}
 })();
