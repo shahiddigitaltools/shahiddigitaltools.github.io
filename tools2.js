@@ -652,7 +652,338 @@ var TRACKINGTOOL={
 }
 };
 
-var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
+
+/* ---------- Office tools batch 2 ---------- */
+function docHead(title,biz,meta){return '<div style="border-bottom:3px solid #f97316;padding-bottom:10px;margin-bottom:14px"><h1 style="margin:0">'+title+'</h1><p style="margin:4px 0"><b>'+esc(biz)+'</b></p><p style="margin:0;color:#444">'+meta+'</p></div>';}
+function sigRow(a,b){return '<table style="margin-top:44px"><tr><td style="border:none;width:50%">'+a+'<br><br>___________________</td><td style="border:none">'+b+'<br><br>___________________</td></tr></table>';}
+function lines(t){return t.split('\n').filter(function(l){return l.trim();}).map(function(l){return l.split('|').map(function(x){return x.trim();});});}
+function today(){return new Date().toISOString().slice(0,10);}
+var OFFICE2TOOLS={
+'delivery-challan-generator':function(){
+ var biz=field('Your business name',inp('text','Shahid Digital Designs'));
+ var bizAddr=field('Business address / phone',inp('text','','Address, phone'));
+ var no=field('Challan number',inp('text','DC-001'));
+ var date=field('Date',inp('date',today()));
+ var cust=field('Deliver to (customer name)',inp('text','Customer Name'));
+ var addr=field('Delivery address',area('','House / shop address, city'));
+ var vehicle=field('Vehicle / driver (optional)',inp('text','','Vehicle no, driver name'));
+ var items=field('Items — one per line: Item name | Qty | Unit',area('Carton boxes | 20 | pcs\nPrinted planners | 100 | pcs'));
+ var notes=field('Notes (optional)',inp('text','','Goods received in good condition'));
+ function build(){var rows=lines(items.value).map(function(p){return{name:p[0]||'',qty:parseFloat(p[1])||0,unit:p[2]||'pcs'};});
+  if(!rows.length)return null;
+  var tq=rows.reduce(function(a,r){return a+r.qty;},0);
+  var html=docHead('DELIVERY CHALLAN',biz.value,esc(bizAddr.value)+'<br>Challan No: <b>'+esc(no.value)+'</b> &nbsp;|&nbsp; Date: '+esc(date.value))+
+   '<p><b>Deliver to:</b> '+esc(cust.value)+'<br>'+esc(addr.value).replace(/\n/g,'<br>')+(vehicle.value?'<br><b>Vehicle / Driver:</b> '+esc(vehicle.value):'')+'</p>'+
+   '<table><tr><th>#</th><th>Item</th><th>Qty</th><th>Unit</th></tr>'+
+   rows.map(function(r,i){return '<tr><td>'+(i+1)+'</td><td>'+esc(r.name)+'</td><td>'+fmt(r.qty)+'</td><td>'+esc(r.unit)+'</td></tr>';}).join('')+
+   '<tr><td colspan="2" class="right"><b>Total Quantity</b></td><td><b>'+fmt(tq)+'</b></td><td></td></tr></table>'+
+   (notes.value?'<p>'+esc(notes.value)+'</p>':'')+sigRow('Delivered by','Received by (sign & stamp)');
+  return{html:html,tq:tq,n:rows.length};}
+ btn('Create Delivery Challan (Print / PDF)',function(){var b=build();if(!b)return out('Add at least one item: Item name | Qty | Unit');printDoc('Delivery Challan',b.html);out('Delivery challan created: '+b.n+' item(s), total quantity '+fmt(b.tq)+'. Use the print window to save as PDF.');});
+ copyBtn(function(){var b=build();return b?('DELIVERY CHALLAN '+no.value+'\nTo: '+cust.value+'\n'+items.value+'\nTotal Qty: '+fmt(b.tq)):'';});
+ out('Fill the details and press Create Delivery Challan.');},
+'packing-list-generator':function(){
+ var biz=field('Your business name',inp('text','Shahid Digital Designs'));
+ var no=field('Packing list number',inp('text','PL-001'));
+ var date=field('Date',inp('date',today()));
+ var cust=field('Customer / consignee',inp('text','Customer Name'));
+ var order=field('Order / invoice number (optional)',inp('text','','ORD-001'));
+ var boxes=field('Boxes — one per line: Box no | Item | Qty | Weight (kg)',area('1 | Ramadan Planner | 50 | 12.5\n2 | Budget Planner | 40 | 10\n3 | Wall Art Prints | 25 | 6'));
+ function build(){var rows=lines(boxes.value).map(function(p){return{box:p[0]||'',item:p[1]||'',qty:parseFloat(p[2])||0,wt:parseFloat(p[3])||0};});
+  if(!rows.length)return null;
+  var tq=rows.reduce(function(a,r){return a+r.qty;},0),tw=rows.reduce(function(a,r){return a+r.wt;},0);
+  var html=docHead('PACKING LIST',biz.value,'Packing List No: <b>'+esc(no.value)+'</b> &nbsp;|&nbsp; Date: '+esc(date.value)+(order.value?' &nbsp;|&nbsp; Order: '+esc(order.value):''))+
+   '<p><b>Customer:</b> '+esc(cust.value)+'</p>'+
+   '<table><tr><th>Box No</th><th>Item</th><th>Qty</th><th>Weight (kg)</th></tr>'+
+   rows.map(function(r){return '<tr><td>'+esc(r.box)+'</td><td>'+esc(r.item)+'</td><td>'+fmt(r.qty)+'</td><td>'+fmt(r.wt)+'</td></tr>';}).join('')+
+   '<tr><td class="right"><b>Total: '+rows.length+' box(es)</b></td><td></td><td><b>'+fmt(tq)+'</b></td><td><b>'+fmt(tw)+' kg</b></td></tr></table>'+sigRow('Packed by','Checked by');
+  return{html:html,tq:tq,tw:tw,n:rows.length};}
+ btn('Create Packing List (Print / PDF)',function(){var b=build();if(!b)return out('Add at least one box: Box no | Item | Qty | Weight');printDoc('Packing List',b.html);out('Packing list created: '+b.n+' box(es), total qty '+fmt(b.tq)+', total weight '+fmt(b.tw)+' kg.');});
+ copyBtn(function(){var b=build();return b?('PACKING LIST '+no.value+'\nCustomer: '+cust.value+'\n'+boxes.value+'\nTotal: '+b.n+' boxes, Qty '+fmt(b.tq)+', Weight '+fmt(b.tw)+' kg'):'';});
+ out('Fill the boxes and press Create Packing List.');},
+'stock-inventory-sheet':function(){
+ var biz=field('Business / store name',inp('text','My Store'));
+ var cur=field('Currency',inp('text','Rs.'));
+ var items=field('Stock — one per line: SKU | Item | Category | Qty | Unit price | Reorder level',area('SKU-001 | Ramadan Planner | Planners | 120 | 500 | 20\nSKU-002 | Budget Planner | Planners | 15 | 450 | 20\nSKU-003 | Wall Art Print | Wall Art | 60 | 350 | 10'));
+ function build(){var rows=lines(items.value).map(function(p){var qty=parseFloat(p[3])||0,price=parseFloat((p[4]||'0').replace(/,/g,''))||0,re=parseFloat(p[5])||0;
+   return{sku:p[0]||'',item:p[1]||'',cat:p[2]||'',qty:qty,price:price,re:re,value:qty*price,low:qty<=re};});
+  if(!rows.length)return null;
+  var tv=rows.reduce(function(a,r){return a+r.value;},0),tq=rows.reduce(function(a,r){return a+r.qty;},0),low=rows.filter(function(r){return r.low;});
+  var html='<b>Stock sheet ready: '+rows.length+' item(s)</b> &nbsp;|&nbsp; Total Qty: <b>'+fmt(tq)+'</b> &nbsp;|&nbsp; Stock Value: <b>'+esc(cur.value)+' '+fmt(tv)+'</b>'+
+   (low.length?'<br><span style="color:#b91c1c;font-weight:700">Low stock ('+low.length+'): '+low.map(function(r){return esc(r.item)+' ('+fmt(r.qty)+')';}).join(', ')+'</span>':'<br><span style="color:#15803d;font-weight:700">No low-stock items.</span>')+
+   '<div style="overflow-x:auto;margin-top:12px"><table style="background:#fff;font-size:15px"><thead><tr>'+['SKU','Item','Category','Qty','Unit Price','Value','Status'].map(function(h){return '<th style="background:#0b1f3a;color:#fff;padding:10px;text-align:left">'+h+'</th>';}).join('')+'</tr></thead><tbody>'+
+   rows.map(function(r,i){return '<tr'+(r.low?' style="background:#fef2f2"':(i%2?' style="background:#fff7ed"':''))+'><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+esc(r.sku)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+esc(r.item)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+esc(r.cat)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+fmt(r.qty)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+fmt(r.price)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+fmt(r.value)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:'+(r.low?'#b91c1c':'#15803d')+'">'+(r.low?'LOW STOCK':'OK')+'</td></tr>';}).join('')+'</tbody></table></div>';
+  return{rows:rows,tv:tv,tq:tq,low:low.length,html:html};}
+ function aoa(b){return [['SKU','Item','Category','Qty','Unit Price','Value','Reorder Level','Status']].concat(b.rows.map(function(r){return [r.sku,r.item,r.cat,r.qty,r.price,r.value,r.re,r.low?'LOW STOCK':'OK'];}));}
+ btn('Make Stock Sheet',function(){var b=build();if(!b)return out('Add at least one stock item.');outHTML(b.html);});
+ btn('Download Excel',function(){var b=build();if(!b)return out('Add stock items first.');if(typeof XLSX==='undefined')return out('Spreadsheet library could not load. Check internet and refresh, or download CSV.');
+  var ws=XLSX.utils.aoa_to_sheet(aoa(b));ws['!cols']=[{wch:14},{wch:28},{wch:16},{wch:10},{wch:14},{wch:16},{wch:16},{wch:14}];
+  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Stock Sheet');XLSX.writeFile(wb,'stock-inventory-sheet.xlsx');
+  outHTML(b.html+'<p>Excel downloaded: stock-inventory-sheet.xlsx</p>');});
+ btn('Download CSV',function(){var b=build();if(!b)return out('Add stock items first.');
+  var csv=aoa(b).map(function(r){return r.map(function(c){return '"'+(''+c).replace(/"/g,'""')+'"';}).join(',');}).join('\n');
+  dlText('stock-inventory-sheet.csv','\ufeff'+csv,'text/csv;charset=utf-8');outHTML(b.html+'<p>CSV downloaded.</p>');},true);
+ btn('Print Stock Sheet',function(){var b=build();if(!b)return out('Add stock items first.');
+  printDoc('Stock Sheet',docHead('STOCK / INVENTORY SHEET',biz.value,'Date: '+new Date().toLocaleDateString()+' &nbsp;|&nbsp; Items: '+b.rows.length+' &nbsp;|&nbsp; Total Qty: '+fmt(b.tq)+' &nbsp;|&nbsp; Stock Value: '+esc(cur.value)+' '+fmt(b.tv))+
+  '<table><tr><th>SKU</th><th>Item</th><th>Category</th><th>Qty</th><th>Unit Price</th><th>Value</th><th>Status</th></tr>'+
+  b.rows.map(function(r){return '<tr><td>'+esc(r.sku)+'</td><td>'+esc(r.item)+'</td><td>'+esc(r.cat)+'</td><td>'+fmt(r.qty)+'</td><td>'+fmt(r.price)+'</td><td>'+fmt(r.value)+'</td><td>'+(r.low?'<b>LOW STOCK</b>':'OK')+'</td></tr>';}).join('')+'</table>');},true);
+ out('Add your stock items and press Make Stock Sheet. Low-stock items are marked red.');},
+'attendance-report-generator':function(){
+ var org=field('Company / school name',inp('text','My Company'));
+ var month=field('Month',inp('month',today().slice(0,7)));
+ var wd=field('Total working days in month',inp('number',26));
+ var emps=field('Employees — one per line: Name | Present | Absent | Leave | Late',area('Ali Raza | 24 | 1 | 1 | 2\nSara Khan | 26 | 0 | 0 | 0\nUsman Tariq | 20 | 4 | 2 | 5'));
+ function build(){var days=num(wd,0);if(days<=0)return{err:'Enter total working days (for example 26).'};
+  var rows=lines(emps.value).map(function(p){var pr=parseFloat(p[1])||0;return{name:p[0]||'',present:pr,absent:parseFloat(p[2])||0,leave:parseFloat(p[3])||0,late:parseFloat(p[4])||0,pct:days?pr/days*100:0};});
+  if(!rows.length)return{err:'Add at least one employee: Name | Present | Absent | Leave | Late'};
+  var avg=rows.reduce(function(a,r){return a+r.pct;},0)/rows.length;
+  var html='<b>Attendance report: '+rows.length+' employee(s)</b> &nbsp;|&nbsp; Working days: <b>'+fmt(days)+'</b> &nbsp;|&nbsp; Average attendance: <b>'+fmt(avg,1)+'%</b>'+
+   '<div style="overflow-x:auto;margin-top:12px"><table style="background:#fff;font-size:15px"><thead><tr>'+['Employee','Present','Absent','Leave','Late','Attendance %'].map(function(h){return '<th style="background:#0b1f3a;color:#fff;padding:10px;text-align:left">'+h+'</th>';}).join('')+'</tr></thead><tbody>'+
+   rows.map(function(r,i){return '<tr'+(i%2?' style="background:#fff7ed"':'')+'><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+esc(r.name)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+fmt(r.present)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+fmt(r.absent)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+fmt(r.leave)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0">'+fmt(r.late)+'</td><td style="padding:9px 10px;border-bottom:1px solid #e2e8f0;font-weight:700">'+fmt(r.pct,1)+'%</td></tr>';}).join('')+'</tbody></table></div>';
+  return{rows:rows,days:days,avg:avg,html:html};}
+ btn('Make Attendance Report',function(){var b=build();if(b.err)return out(b.err);outHTML(b.html);});
+ btn('Download CSV',function(){var b=build();if(b.err)return out(b.err);
+  var data=[['Employee','Present','Absent','Leave','Late','Attendance %']].concat(b.rows.map(function(r){return [r.name,r.present,r.absent,r.leave,r.late,Math.round(r.pct*10)/10];}));
+  dlText('attendance-report.csv','\ufeff'+data.map(function(r){return r.map(function(c){return '"'+(''+c).replace(/"/g,'""')+'"';}).join(',');}).join('\n'),'text/csv;charset=utf-8');
+  outHTML(b.html+'<p>CSV downloaded: attendance-report.csv</p>');},true);
+ btn('Print Report',function(){var b=build();if(b.err)return out(b.err);
+  printDoc('Attendance Report',docHead('ATTENDANCE REPORT',org.value,'Month: '+esc(month.value)+' &nbsp;|&nbsp; Working days: '+fmt(b.days)+' &nbsp;|&nbsp; Average attendance: '+fmt(b.avg,1)+'%')+
+  '<table><tr><th>Employee</th><th>Present</th><th>Absent</th><th>Leave</th><th>Late</th><th>Attendance %</th></tr>'+
+  b.rows.map(function(r){return '<tr><td>'+esc(r.name)+'</td><td>'+fmt(r.present)+'</td><td>'+fmt(r.absent)+'</td><td>'+fmt(r.leave)+'</td><td>'+fmt(r.late)+'</td><td>'+fmt(r.pct,1)+'%</td></tr>';}).join('')+'</table>'+sigRow('Prepared by','Approved by'));},true);
+ out('Add employees and press Make Attendance Report.');},
+'purchase-bill-generator':function(){
+ var supplier=field('Supplier name',inp('text','Supplier Name'));
+ var biz=field('Purchased by (your business)',inp('text','My Company'));
+ var no=field('Bill number',inp('text','PB-001'));
+ var date=field('Bill date',inp('date',today()));
+ var cur=field('Currency',inp('text','Rs.'));
+ var items=itemsField('Items — one per line: Item name | Qty | Price');
+ var tax=field('Tax % (0 if none)',inp('number',0));
+ var discount=field('Discount amount (0 if none)',inp('number',0));
+ var paid=field('Amount paid (0 if unpaid)',inp('number',0));
+ function build(){var it=parseItems(items.value);if(!it.length)return null;
+  var tb=itemsTable(it,cur.value),taxAmt=tb.total*num(tax,0)/100,grand=tb.total+taxAmt-num(discount,0),bal=grand-num(paid,0);
+  var html=docHead('PURCHASE BILL',supplier.value,'Bill No: <b>'+esc(no.value)+'</b> &nbsp;|&nbsp; Date: '+esc(date.value)+'<br>Purchased by: '+esc(biz.value))+tb.html+
+   '<table style="margin-top:10px"><tr><td class="right">Tax ('+fmt(num(tax,0))+'%)</td><td class="right">'+esc(cur.value)+' '+fmt(taxAmt)+'</td></tr>'+
+   '<tr><td class="right">Discount</td><td class="right">- '+esc(cur.value)+' '+fmt(num(discount,0))+'</td></tr>'+
+   '<tr><td class="right"><b>Grand Total</b></td><td class="right"><b>'+esc(cur.value)+' '+fmt(grand)+'</b></td></tr>'+
+   '<tr><td class="right">Amount Paid</td><td class="right">'+esc(cur.value)+' '+fmt(num(paid,0))+'</td></tr>'+
+   '<tr><td class="right"><b>Balance Due</b></td><td class="right"><b>'+esc(cur.value)+' '+fmt(bal)+'</b></td></tr></table>'+sigRow('Supplier signature','Received by');
+  return{html:html,grand:grand,bal:bal};}
+ btn('Create Purchase Bill (Print / PDF)',function(){var b=build();if(!b)return out('Add at least one item.');printDoc('Purchase Bill',b.html);
+  out('Purchase bill created. Grand total: '+cur.value+' '+fmt(b.grand)+' | Balance due: '+cur.value+' '+fmt(b.bal));});
+ copyBtn(function(){var b=build();return b?('PURCHASE BILL '+no.value+'\nSupplier: '+supplier.value+'\n'+items.value+'\nGrand Total: '+cur.value+' '+fmt(b.grand)+'\nBalance Due: '+cur.value+' '+fmt(b.bal)):'';});
+ out('Fill the bill details and press Create Purchase Bill.');},
+'gate-pass-generator':function(){
+ var org=field('Organisation name',inp('text','My Company'));
+ var no=field('Gate pass number',inp('text','GP-001'));
+ var type=field('Pass type',sel([['Visitor In','Visitor In'],['Material Out','Material Out'],['Material In','Material In'],['Employee Out','Employee Out']]));
+ var person=field('Person name',inp('text','Visitor Name'));
+ var company=field('Company / from',inp('text','','Company name'));
+ var purpose=field('Purpose',inp('text','','Meeting / delivery / repair'));
+ var carried=field('Items carried (one per line, optional)',area('','Laptop bag\nTool box'));
+ var vehicle=field('Vehicle number (optional)',inp('text','','ABC-123'));
+ var date=field('Date',inp('date',today()));
+ var timeIn=field('Time in',inp('time','09:00'));
+ var timeOut=field('Time out (expected)',inp('time','17:00'));
+ var auth=field('Authorised by',inp('text','','Manager name'));
+ function build(){if(!person.value.trim())return null;
+  var itemList=carried.value.split('\n').filter(function(l){return l.trim();});
+  var html='<div style="border:3px solid #0b1f3a;padding:26px;max-width:720px">'+
+   '<div style="text-align:center;border-bottom:3px solid #f97316;padding-bottom:10px"><h1 style="margin:0">GATE PASS</h1><p style="margin:4px 0"><b>'+esc(org.value)+'</b> &nbsp;|&nbsp; '+esc(type.value)+'</p></div>'+
+   '<table style="margin-top:16px"><tr><td><b>Pass No</b></td><td>'+esc(no.value)+'</td><td><b>Date</b></td><td>'+esc(date.value)+'</td></tr>'+
+   '<tr><td><b>Name</b></td><td>'+esc(person.value)+'</td><td><b>Company</b></td><td>'+esc(company.value)+'</td></tr>'+
+   '<tr><td><b>Purpose</b></td><td colspan="3">'+esc(purpose.value)+'</td></tr>'+
+   '<tr><td><b>Vehicle</b></td><td>'+esc(vehicle.value)+'</td><td><b>Time</b></td><td>'+esc(timeIn.value)+' to '+esc(timeOut.value)+'</td></tr></table>'+
+   (itemList.length?'<p><b>Items carried:</b></p><ol>'+itemList.map(function(i){return '<li>'+esc(i)+'</li>';}).join('')+'</ol>':'')+
+   sigRow('Authorised by: '+esc(auth.value),'Gate security (sign & time)')+'</div>';
+  return{html:html};}
+ btn('Create Gate Pass (Print / PDF)',function(){var b=build();if(!b)return out('Enter the person name.');printDoc('Gate Pass',b.html);
+  out('Gate pass created for '+person.value+' ('+type.value+'). Print it for the gate.');});
+ copyBtn(function(){return 'GATE PASS '+no.value+'\n'+org.value+' | '+type.value+'\nName: '+person.value+'\nPurpose: '+purpose.value+'\nDate: '+date.value+' '+timeIn.value+' to '+timeOut.value;});
+ out('Fill the details and press Create Gate Pass.');},
+'courier-label-generator':function(){
+ var sName=field('Sender name',inp('text','Shahid Digital Designs'));
+ var sPhone=field('Sender phone',inp('text','','03xx-xxxxxxx'));
+ var sAddr=field('Sender address / city',area('','Address, city'));
+ var rName=field('Receiver name',inp('text','Customer Name'));
+ var rPhone=field('Receiver phone',inp('text','','03xx-xxxxxxx'));
+ var rAddr=field('Receiver address',area('','House, street, area'));
+ var rCity=field('Receiver city',inp('text','','Lahore'));
+ var cod=field('COD amount (0 if prepaid)',inp('number',0));
+ var weight=field('Weight (kg)',inp('number',1));
+ var track=field('Tracking / order number',inp('text','ORD-001'));
+ var service=field('Service',sel([['Standard','Standard'],['Overnight','Overnight'],['Same Day','Same Day'],['COD','COD']]));
+ function wrap(cx,text,x,y,maxW,lh,maxLines){var words=(''+text).split(/\s+/),line='',n=0;
+  for(var i=0;i<words.length;i++){var test=line?line+' '+words[i]:words[i];
+   if(cx.measureText(test).width>maxW&&line){cx.fillText(line,x,y);y+=lh;line=words[i];n++;if(n>=maxLines-1)break;}
+   else line=test;}
+  if(line&&n<maxLines)cx.fillText(line,x,y);return y+lh;}
+ function draw(){var cv=document.createElement('canvas');cv.width=1000;cv.height=700;var cx=cv.getContext('2d');
+  cx.fillStyle='#fff';cx.fillRect(0,0,1000,700);cx.strokeStyle='#0b1f3a';cx.lineWidth=8;cx.strokeRect(14,14,972,672);
+  cx.fillStyle='#0b1f3a';cx.fillRect(14,14,972,92);cx.fillStyle='#fff';cx.font='800 44px Arial';cx.textAlign='left';
+  cx.fillText('COURIER LABEL',44,74);cx.textAlign='right';cx.font='700 32px Arial';cx.fillStyle='#fdba74';cx.fillText(service.value.toUpperCase(),956,74);cx.textAlign='left';
+  cx.fillStyle='#f97316';cx.fillRect(14,106,972,10);
+  cx.fillStyle='#64748b';cx.font='700 26px Arial';cx.fillText('TO (RECEIVER)',44,160);
+  cx.fillStyle='#0b1f3a';cx.font='800 52px Arial';cx.fillText(rName.value||'Receiver',44,222);
+  cx.font='700 40px Arial';cx.fillText(rPhone.value,44,278);
+  cx.font='32px Arial';var y=wrap(cx,rAddr.value,44,330,880,42,2);
+  cx.font='800 44px Arial';cx.fillText((rCity.value||'').toUpperCase(),44,y+16);
+  cx.strokeStyle='#cbd5e1';cx.lineWidth=3;cx.beginPath();cx.moveTo(44,500);cx.lineTo(956,500);cx.stroke();
+  cx.fillStyle='#64748b';cx.font='700 24px Arial';cx.fillText('FROM (SENDER)',44,542);
+  cx.fillStyle='#0b1f3a';cx.font='700 30px Arial';cx.fillText(sName.value+'  '+sPhone.value,44,584);
+  cx.font='26px Arial';wrap(cx,sAddr.value.replace(/\n/g,', '),44,622,560,34,1);
+  cx.fillStyle='#fff7ed';cx.fillRect(640,520,316,70);cx.strokeStyle='#f97316';cx.strokeRect(640,520,316,70);
+  cx.fillStyle='#9a3412';cx.font='800 34px Arial';cx.textAlign='center';
+  cx.fillText(num(cod,0)>0?('COD: Rs. '+fmt(num(cod,0))):'PREPAID',798,566);cx.textAlign='left';
+  cx.fillStyle='#0b1f3a';cx.font='700 26px Arial';cx.fillText('Weight: '+fmt(num(weight,0))+' kg   |   '+track.value,44,672);
+  var seed=(track.value||'').split('').reduce(function(a,c){return a+c.charCodeAt(0)*7;},0);
+  cx.fillStyle='#111';var x=760;while(x<950){var w=2+((seed+x)%4)*2;if((seed+x)%3)cx.fillRect(x,606,w,52);x+=w+3;}
+  return cv;}
+ btn('Create Courier Label',function(){if(!rName.value.trim())return out('Enter receiver name.');preview(draw());
+  out('Label ready: '+rName.value+', '+rCity.value+(num(cod,0)>0?', COD Rs. '+fmt(num(cod,0)):', prepaid')+'. Download PNG or print.');});
+ btn('Download Label PNG',function(){canvasDL(draw(),'courier-label.png');out('Courier label PNG downloading.');});
+ btn('Print Label',function(){var cv=draw();printDoc('Courier Label','<img src="'+cv.toDataURL('image/png')+'" style="width:100%;max-width:720px">');},true);
+ out('Fill sender and receiver details, then press Create Courier Label.');}
+};
+
+var BGTOOL={
+'background-remover':function(){
+ var file=fileIn('image/*');
+ field('Upload Photo (JPG, PNG, WebP)',file);
+ var drop=el('div',null,'Or drag & drop your photo here');
+ drop.style.cssText='border:2px dashed #f97316;border-radius:14px;padding:22px;text-align:center;font-weight:700;color:#0b1f3a;background:#fff7ed;cursor:pointer;margin:6px 0 14px';
+ drop.onclick=function(){file.click();};
+ app.appendChild(drop);
+ var bgSel=sel([['transparent','Transparent (PNG)'],['white','White Background'],['color','Colour Background']],'transparent');
+ field('Background',bgSel);
+ var colorIn=inp('color','#2563eb');colorIn.style.cssText='width:90px;height:44px;padding:2px';
+ field('Pick Colour (for Colour Background)',colorIn);
+ var wrap=el('div');wrap.style.cssText='display:flex;gap:16px;flex-wrap:wrap;margin-top:16px';
+ var origBox=el('div');origBox.style.cssText='flex:1 1 260px;min-width:240px';
+ var resBox=el('div');resBox.style.cssText='flex:1 1 260px;min-width:240px';
+ origBox.innerHTML='<b style="color:#0b1f3a">Original Photo</b>';
+ resBox.innerHTML='<b style="color:#0b1f3a">Result</b>';
+ var origImg=el('img');origImg.alt='Original photo';origImg.style.cssText='width:100%;border-radius:12px;border:1px solid #e2e8f0;margin-top:8px;display:none';
+ var resCv=document.createElement('canvas');
+ resCv.style.cssText='width:100%;border-radius:12px;border:1px solid #e2e8f0;margin-top:8px;display:none;background:repeating-conic-gradient(#e2e8f0 0% 25%,#ffffff 0% 50%) 0 0/24px 24px';
+ origBox.appendChild(origImg);resBox.appendChild(resCv);
+ wrap.appendChild(origBox);wrap.appendChild(resBox);app.appendChild(wrap);
+ var note=el('p',null,'AI model: U²-Net (Apache-2.0). First time a small 4.4 MB model loads, then it is cached. Your photo is processed in your browser and is never uploaded.');
+ note.style.cssText='color:#64748b;font-size:14px;line-height:1.6';
+ app.appendChild(note);
+ var cutout=null, origName='photo', currentFile=null;
+ function setFile(f){
+   if(!f)return;
+   if(!/^image\//.test(f.type)){out('Please choose an image file (JPG, PNG or WebP).');return;}
+   currentFile=f;origName=(f.name||'photo').replace(/\.[^.]+$/,'');
+   var url=URL.createObjectURL(f);
+   origImg.src=url;origImg.style.display='block';
+   cutout=null;resCv.style.display='none';
+   out('Photo ready. Press Remove Background.');
+ }
+ file.onchange=function(){setFile(file.files[0]);};
+ ['dragover','dragenter'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.style.background='#ffedd5';});});
+ ['dragleave','drop'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.style.background='#fff7ed';});});
+ drop.addEventListener('drop',function(e){if(e.dataTransfer.files.length)setFile(e.dataTransfer.files[0]);});
+ function loadOrt(){
+   return new Promise(function(res,rej){
+     if(window.ort)return res(window.ort);
+     var s=document.createElement('script');
+     s.src='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
+     s.onload=function(){window.ort?res(window.ort):rej(new Error('AI engine could not load. Check internet and try again.'));};
+     s.onerror=function(){rej(new Error('AI engine could not load. Check internet and try again.'));};
+     document.head.appendChild(s);
+   });
+ }
+ function getSession(ort){
+   if(window.__bgSession)return Promise.resolve(window.__bgSession);
+   ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+   ort.env.wasm.numThreads=1;
+   return ort.InferenceSession.create('models/u2netp.onnx',{executionProviders:['wasm']}).then(function(s){window.__bgSession=s;return s;});
+ }
+ function compose(){
+   if(!cutout)return;
+   resCv.width=cutout.width;resCv.height=cutout.height;
+   var cx=resCv.getContext('2d');
+   cx.clearRect(0,0,resCv.width,resCv.height);
+   if(bgSel.value==='white'){cx.fillStyle='#ffffff';cx.fillRect(0,0,resCv.width,resCv.height);}
+   else if(bgSel.value==='color'){cx.fillStyle=colorIn.value;cx.fillRect(0,0,resCv.width,resCv.height);}
+   cx.drawImage(cutout,0,0);
+   resCv.style.display='block';
+ }
+ bgSel.onchange=compose;colorIn.oninput=compose;
+ btn('Remove Background',function(b){
+   if(!currentFile&&!file.files[0]){out('Upload a photo first.');return;}
+   b.disabled=true;var old=b.textContent;b.textContent='Working…';
+   out('Loading AI model (first time 4.4 MB)…');
+   return loadOrt().then(getSession).then(function(session){
+     out('Removing background…');
+     return loadImg(currentFile||file.files[0]).then(function(img){
+       var W=img.naturalWidth||img.width,H=img.naturalHeight||img.height;
+       var scale=Math.min(1,3000/Math.max(W,H));
+       var oW=Math.round(W*scale),oH=Math.round(H*scale);
+       var small=document.createElement('canvas');small.width=320;small.height=320;
+       var scx=small.getContext('2d');scx.drawImage(img,0,0,320,320);
+       var px=scx.getImageData(0,0,320,320).data;
+       var mean=[0.485,0.456,0.406],std=[0.229,0.224,0.225];
+       var data=new Float32Array(3*320*320);
+       for(var i=0;i<320*320;i++){
+         for(var c=0;c<3;c++){
+           data[c*320*320+i]=((px[i*4+c]/255)-mean[c])/std[c];
+         }
+       }
+       var ort=window.ort;
+       var tensor=new ort.Tensor('float32',data,[1,3,320,320]);
+       var feeds={};feeds[session.inputNames[0]]=tensor;
+       return session.run(feeds).then(function(results){
+         var mask=results[session.outputNames[0]].data;
+         var mn=Infinity,mx=-Infinity,j;
+         for(j=0;j<mask.length;j++){if(mask[j]<mn)mn=mask[j];if(mask[j]>mx)mx=mask[j];}
+         var range=(mx-mn)||1;
+         var maskCv=document.createElement('canvas');maskCv.width=320;maskCv.height=320;
+         var mcx=maskCv.getContext('2d');var mImg=mcx.createImageData(320,320);
+         for(j=0;j<mask.length;j++){
+           var a=(mask[j]-mn)/range;
+           a=Math.min(1,Math.max(0,(a-0.3)/0.4));a=a*a*(3-2*a);
+           mImg.data[j*4]=255;mImg.data[j*4+1]=255;mImg.data[j*4+2]=255;mImg.data[j*4+3]=Math.round(a*255);
+         }
+         mcx.putImageData(mImg,0,0);
+         var big=document.createElement('canvas');big.width=oW;big.height=oH;
+         var bcx=big.getContext('2d');
+         bcx.imageSmoothingEnabled=true;bcx.imageSmoothingQuality='high';
+         try{bcx.filter='blur(1px)';}catch(e){}
+         bcx.drawImage(maskCv,0,0,oW,oH);
+         try{bcx.filter='none';}catch(e){}
+         bcx.globalCompositeOperation='source-in';
+         bcx.drawImage(img,0,0,oW,oH);
+         cutout=big;compose();
+         out('Background removed. Choose Transparent, White or Colour, then download PNG.');
+       });
+     });
+   }).catch(function(e){
+     out('Error: '+(e&&e.message||e)+' — check internet for first model load, then try again.');
+   }).then(function(){b.disabled=false;b.textContent=old;});
+ });
+ btn('Download PNG',function(){
+   if(!cutout){out('Remove the background first.');return;}
+   compose();canvasDL(resCv,origName+'-background-removed.png','image/png');
+   out('PNG downloading'+(bgSel.value==='transparent'?' with transparent background.':'.'));
+ });
+ btn('Download JPG',function(){
+   if(!cutout){out('Remove the background first.');return;}
+   var cv=document.createElement('canvas');cv.width=cutout.width;cv.height=cutout.height;
+   var cx=cv.getContext('2d');
+   cx.fillStyle=bgSel.value==='color'?colorIn.value:'#ffffff';
+   cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(cutout,0,0);
+   canvasDL(cv,origName+'-background-removed.jpg','image/jpeg',0.95);
+   out('JPG downloading with '+(bgSel.value==='color'?'colour':'white')+' background.');
+ },true);
+ out('Upload a photo, then press Remove Background. Free, no sign-up, photo stays in your browser.');
+}
+};
+
+var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL,OFFICE2TOOLS,BGTOOL].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
 if(ALL[slug]){ALL[slug]();finish();}
 else{out('Tool loading…');finish();}
 })();
