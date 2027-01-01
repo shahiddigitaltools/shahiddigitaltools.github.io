@@ -411,14 +411,23 @@ function pdfHeaderDrivenRows(allLines){
    cost+=Math.abs((sg.x+sg.end)/2-c.center)*0.15;
    return cost;
   }
+  // Do number ek hi cell mein kabhi nahi: Num 16887 aur Qty 540.00 qareeb
+  // hon aur Qty header door ho tab bhi woh alag column hain (head ke mutabiq).
+  // Sirf jagah ke andazay par dono A column mein chipak jate thay.
+  function isNumericSeg(sg){
+   var ts=toks(sg.text);
+   return ts.length>0&&ts.every(function(t){
+    return NUM.test(t.text)||/^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$/.test(t.text);});
+  }
   var INF=1e18,dp=[],back=[];
   segs.forEach(function(sg,i){
    dp.push([]);back.push([]);
    cols.forEach(function(c,j){
     if(i===0){dp[i][j]=segCost(sg,c);back[i][j]=-1;return;}
     var bestV=INF,bestK=-1;
+    var sharePenalty=(isNumericSeg(sg)&&isNumericSeg(segs[i-1]))?100000:90;
     for(var k=0;k<=j;k++){
-     var v=dp[i-1][k]+segCost(sg,c)+(k===j?90:0);
+     var v=dp[i-1][k]+segCost(sg,c)+(k===j?sharePenalty:0);
      if(v<bestV){bestV=v;bestK=k;}
     }
     dp[i][j]=bestV;back[i][j]=bestK;
@@ -591,9 +600,13 @@ function buildPdfExcelXlsx(rowsIn){
  var totalCols=rows.reduce(function(m,r){return Math.max(m,r.length);},1);
  var widths=[];
  for(var ci=0;ci<totalCols;ci++){
-  var widest=10;
-  rows.forEach(function(r){widest=Math.max(widest,Math.min(58,(r[ci]||'').length));});
-  widths.push(Math.min(60,widest+2));}
+  // Professional width: aam data ke hisab se, ek lambi title line
+  // (Accrual Basis Sales by Customer Detail) poora column A chaura na kare.
+  var lens=rows.map(function(r){return (r[ci]||'').length;})
+   .filter(function(n){return n>0;}).sort(function(a,b){return a-b;});
+  var typical=lens.length?(lens.length<=3?lens[lens.length-1]
+   :lens[Math.floor(0.9*(lens.length-1))]):10;
+  widths.push(Math.max(12,Math.min(34,typical+2)));}
  var colsXml='<cols>'+widths.map(function(w,i){
   return '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>';}).join('')+'</cols>';
  var rowsXml=rows.map(function(r,ri){
