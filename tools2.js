@@ -1281,7 +1281,158 @@ var MEDIATOOLS={
 }
 };
 
-var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL,OFFICE2TOOLS,BGTOOL,MEDIATOOLS].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
+/* ---------- Video to Reel Clip Maker ---------- */
+var REELTOOL={
+'video-to-reel-clip-maker':function(){
+ var f=field('Choose video file (MP4, MOV, WebM, MKV)',fileIn('video/*,.mp4,.mov,.webm,.mkv,.m4v'));
+ var player=el('video');player.controls=true;player.playsInline=true;player.preload='metadata';
+ player.style.cssText='display:none;width:100%;max-height:420px;margin-top:14px;border-radius:12px;background:#000';app.appendChild(player);
+ var info=el('div');info.style.cssText='margin-top:14px;padding:14px 16px;border-radius:12px;background:#eff6ff;color:#0b1f3a;line-height:1.6;font-size:15px';
+ info.textContent='Choose a video to see its size, length and best reel quality.';app.appendChild(info);
+ var start=field('Clip start (seconds)',inp('number',0));start.min=0;start.step='0.1';
+ var end=field('Clip end (seconds)',inp('number',15));end.min=0;end.step='0.1';
+ btn('Set Start = Current Time',function(){start.value=player.currentTime.toFixed(1);updateInfo();},true);
+ btn('Set End = Current Time',function(){end.value=player.currentTime.toFixed(1);updateInfo();},true);
+ btn('Preview Selection',function(){
+  var s=num(start,0),e=num(end,0);
+  if(!meta.dur)return out('Choose a video first.');
+  if(e<=s)return out('End time must be after start time.');
+  player.currentTime=s;player.play();
+  out('Playing your selection '+fmtT(s)+' to '+fmtT(e)+'…');
+ },true);
+ var quality=field('Reel quality (9:16 vertical)',sel([
+  ['720x1280|23|8','HD — 720 × 1280, small file'],
+  ['1080x1920|21|16','Full HD — 1080 × 1920, best for Instagram / TikTok / Shorts'],
+  ['2160x3840|19|45','4K — 2160 × 3840, only if your video is truly 4K']
+ ],'1080x1920|21|16'));
+ var fit=field('How to fill the vertical frame',sel([
+  ['crop','Crop — fill full screen (sides are cut)'],
+  ['blur','Blur background — full video visible, nothing cut'],
+  ['black','Black bars — full video visible']
+ ],'crop'));
+ var pos=field('Crop position (only for Crop)',sel([
+  ['center','Center'],['left','Left side'],['right','Right side'],['top','Top'],['bottom','Bottom']
+ ],'center'));
+ var result=el('video');result.controls=true;result.playsInline=true;
+ result.style.cssText='display:none;width:100%;max-width:320px;max-height:560px;margin:16px auto;border-radius:12px;background:#000';app.appendChild(result);
+ var meta={dur:0,w:0,h:0},lastBlob=null,lastName='reel-clip.mp4';
+ function fmtT(s){s=Math.max(0,s||0);var m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1);}
+ function cropSize(){
+  if(!meta.w)return{w:0,h:0};
+  var target=9/16;
+  if(meta.w/meta.h>target)return{w:Math.round(meta.h*target),h:meta.h};
+  return{w:meta.w,h:Math.round(meta.w/target)};
+ }
+ function updateInfo(){
+  if(!meta.w){info.textContent='Choose a video to see its size, length and best reel quality.';return;}
+  var q=quality.value.split('|')[0].split('x'),tw=+q[0],th=+q[1];
+  var cs=fit.value==='crop'?cropSize():{w:meta.w,h:meta.h};
+  var s=num(start,0),e=num(end,0),len=e-s;
+  var msg='Your video: '+meta.w+' × '+meta.h+' px, '+fmtT(meta.dur)+' long'+((f.files&&f.files[0])?(', '+fmtMB(f.files[0].size)):'')+'. ';
+  if(len>0)msg+='Clip length: '+fmtT(len)+(len>180?' — note: Instagram Reels over 3 minutes may be rejected, trim it shorter.':'.')+' ';
+  if(cs.w>=tw){
+   info.style.background='#ecfdf5';
+   msg+='Good — your video has enough quality for a true '+tw+' × '+th+' reel.';
+  }else{
+   info.style.background='#fff7ed';
+   msg+='⚠ Clear note: your video quality for a vertical clip is only about '+cs.w+' × '+cs.h+' px. Making '+tw+' × '+th+' will UPSCALE it — the file becomes bigger but the picture does NOT become true '+(tw>=2160?'4K':'HD')+' and will not look sharper.'+(tw>=2160?' For this video, 1080 × 1920 is the better choice.':'');
+  }
+  info.textContent=msg;
+ }
+ f.onchange=function(){
+  var file=f.files[0];if(!file)return;
+  meta={dur:0,w:0,h:0};lastBlob=null;result.style.display='none';
+  if(player.src)URL.revokeObjectURL(player.src);
+  player.src=URL.createObjectURL(file);player.style.display='block';
+  out('Loading video…');
+ };
+ player.onloadedmetadata=function(){
+  meta={dur:player.duration||0,w:player.videoWidth||0,h:player.videoHeight||0};
+  start.value=0;end.value=Math.min(meta.dur||15,60).toFixed(1);
+  updateInfo();
+  out('Video loaded. Play it, set start and end, choose quality, then press Make Reel Clip.');
+ };
+ player.onerror=function(){out('Could not open this video in your browser. MP4, MOV and WebM work best.');};
+ player.ontimeupdate=function(){
+  var e=num(end,0);
+  if(e>num(start,0)&&player.currentTime>=e&&!player.paused)player.pause();
+ };
+ quality.onchange=updateInfo;fit.onchange=updateInfo;
+ start.onchange=updateInfo;end.onchange=updateInfo;
+ btn('Make Reel Clip (MP4)',async function(b){
+  var file=f.files[0];
+  if(!file)return out('Please choose a video file first.');
+  if(!meta.dur)return out('Wait for the video to load, then try again.');
+  if(file.size>250*1048576)return out('This video is '+fmtMB(file.size)+'. In-browser editing works best under about 100 MB and cannot handle over about 250 MB — please use a shorter or smaller video, or a computer.');
+  var s=Math.max(0,num(start,0)),e=num(end,0);
+  if(e<=s)return out('End time must be after start time. Example: start 5, end 35 for a 30 second clip.');
+  if(s>=meta.dur)return out('Start time is after the end of the video ('+fmtT(meta.dur)+').');
+  e=Math.min(e,meta.dur);
+  var len=e-s;
+  if(len>600)return out('This clip is '+fmtT(len)+' long. Please trim it to 10 minutes or less so your browser can finish it.');
+  var q=quality.value.split('|'),dims=q[0].split('x'),W=+dims[0],H=+dims[1],crf=q[1],mb=+q[2];
+  var cs=fit.value==='crop'?cropSize():{w:meta.w,h:meta.h};
+  var upscaled=cs.w<W;
+  b.disabled=true;
+  try{
+   out('Loading free video engine (first time about 25 MB, then cached)…');
+   await loadScriptM('https://unpkg.com/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js',function(){return !!window.FFmpeg;});
+   if(!window.__ffmpeg){
+    window.__ffmpeg=FFmpeg.createFFmpeg({log:false,corePath:'https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js'});
+   }
+   var ff=window.__ffmpeg;
+   ff.setProgress(function(p){
+    if(p&&p.ratio>=0)out('Making your reel clip… '+Math.min(99,Math.round(p.ratio*100))+'% — keep this tab open.'+(W>=2160?' 4K takes much longer, especially on a phone.':''));
+   });
+   if(!ff.isLoaded())await ff.load();
+   var ext=((file.name.match(/\.([a-z0-9]+)$/i)||[])[1]||'mp4').toLowerCase();
+   var inName='input.'+ext,outName='reel.mp4';
+   out('Making your reel clip… 0% — keep this tab open.');
+   ff.FS('writeFile',inName,await FFmpeg.fetchFile(file));
+   var args=['-ss',String(s),'-i',inName,'-t',String(len)];
+   if(fit.value==='blur'){
+    var fc='[0:v]split=2[bg][fg];'
+     +'[bg]scale='+W+':'+H+':force_original_aspect_ratio=increase:flags=lanczos,crop='+W+':'+H+',boxblur=24:6[bg2];'
+     +'[fg]scale='+W+':'+H+':force_original_aspect_ratio=decrease:flags=lanczos[fg2];'
+     +'[bg2][fg2]overlay=(W-w)/2:(H-h)/2,setsar=1[v]';
+    args=args.concat(['-filter_complex',fc,'-map','[v]','-map','0:a?']);
+   }else if(fit.value==='black'){
+    args=args.concat(['-vf','scale='+W+':'+H+':force_original_aspect_ratio=decrease:flags=lanczos,pad='+W+':'+H+':(ow-iw)/2:(oh-ih)/2:black,setsar=1']);
+   }else{
+    var cx='(iw-'+W+')/2',cy='(ih-'+H+')/2';
+    if(pos.value==='left')cx='0';
+    if(pos.value==='right')cx='iw-'+W;
+    if(pos.value==='top')cy='0';
+    if(pos.value==='bottom')cy='ih-'+H;
+    args=args.concat(['-vf','scale='+W+':'+H+':force_original_aspect_ratio=increase:flags=lanczos,crop='+W+':'+H+':'+cx+':'+cy+',setsar=1']);
+   }
+   args=args.concat(['-c:v','libx264','-preset',W>=2160?'faster':'veryfast','-crf',crf,
+    '-maxrate',mb+'M','-bufsize',(mb*2)+'M','-pix_fmt','yuv420p',
+    '-c:a','aac','-b:a','160k','-movflags','+faststart',outName]);
+   await ff.run.apply(ff,args);
+   var data=ff.FS('readFile',outName);
+   try{ff.FS('unlink',inName);ff.FS('unlink',outName);}catch(e2){}
+   lastBlob=new Blob([data.buffer],{type:'video/mp4'});
+   lastName=baseName(file)+'-reel-'+W+'x'+H+'.mp4';
+   if(result.src)URL.revokeObjectURL(result.src);
+   result.src=URL.createObjectURL(lastBlob);result.style.display='block';
+   dl(lastName,lastBlob);
+   out('Done. Reel clip ready: '+W+' × '+H+' px (9:16), '+fmtT(len)+' long, '+fmtMB(lastBlob.size)+'. Downloading '+lastName+'; preview above.'
+    +(upscaled?' Note: your source was about '+cs.w+' × '+cs.h+', so this file is upscaled — it is not true '+(W>=2160?'4K':'HD')+' quality.':''));
+  }catch(e){
+   out('Error: '+(e&&e.message||e)+' — check internet for the first engine load, keep the tab open, and try 1080 × 1920 or a shorter clip if it keeps failing. 4K needs a strong phone or a computer.');
+  }
+  b.disabled=false;
+ });
+ btn('Download Reel Clip Again',function(){
+  if(!lastBlob)return out('Make a reel clip first.');
+  dl(lastName,lastBlob);out('Downloading '+lastName+'.');
+ },true);
+ noteM('Free and private: trimming and converting run in your browser, the video is never uploaded. First use downloads a video engine (about 25 MB). 1080 × 1920 is best for Instagram, TikTok and YouTube Shorts; choose 4K only when your original video is truly 4K, otherwise it is just a bigger upscaled file.');
+}
+};
+
+var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL,OFFICE2TOOLS,BGTOOL,MEDIATOOLS,REELTOOL].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
 if(ALL[slug]){ALL[slug]();finish();}
 else{out('Tool loading…');finish();}
 })();
