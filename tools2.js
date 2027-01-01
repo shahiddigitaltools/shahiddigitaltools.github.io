@@ -983,7 +983,305 @@ var BGTOOL={
 }
 };
 
-var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL,OFFICE2TOOLS,BGTOOL].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
+/* ---------- Media tools: HEIC, Video MP3, MP4 Compressor, GIF, PDF Translator ---------- */
+function loadScriptM(url,check){return new Promise(function(res,rej){if(check&&check())return res();var s=document.createElement('script');s.src=url;s.onload=function(){res();};s.onerror=function(){rej(new Error('A free library could not load. Check internet and try again.'));};document.head.appendChild(s);});}
+function fmtMB(n){return n>=1048576?(n/1048576).toFixed(2)+' MB':Math.max(1,Math.round(n/1024))+' KB';}
+function baseName(f){return ((f&&f.name)||'file').replace(/\.[^.]+$/,'');}
+function noteM(t){var p=el('p',null,t);p.style.cssText='color:#64748b;font-size:14px;line-height:1.6';app.appendChild(p);return p;}
+var MEDIATOOLS={
+'heic-to-jpg':function(){
+ var f=field('Choose HEIC / HEIF photos (one or many)',fileIn('.heic,.heif,image/heic,image/heif',true));
+ var fmt=field('Convert to',sel([['image/jpeg','JPG (smaller, best for sharing)'],['image/png','PNG (lossless, bigger)']],'image/jpeg'));
+ var q=field('JPG quality',sel([['0.92','High quality'],['0.8','Balanced'],['0.65','Small file']],'0.92'));
+ var list=el('div');list.style.cssText='display:flex;flex-wrap:wrap;gap:14px;margin-top:16px';app.appendChild(list);
+ var results=[];
+ btn('Convert Photos',async function(b){
+  var files=Array.prototype.slice.call(f.files||[]);
+  if(!files.length)return out('Please choose one or more HEIC photos first.');
+  b.disabled=true;list.innerHTML='';results=[];
+  try{
+   out('Loading converter…');
+   await loadScriptM('https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js',function(){return !!window.heic2any;});
+   var ext=fmt.value==='image/png'?'png':'jpg';
+   for(var i=0;i<files.length;i++){
+    out('Converting photo '+(i+1)+' of '+files.length+': '+files[i].name+' …');
+    try{
+     var blob=await heic2any({blob:files[i],toType:fmt.value,quality:parseFloat(q.value)});
+     if(Array.isArray(blob))blob=blob[0];
+     var name=baseName(files[i])+'.'+ext;
+     results.push({name:name,blob:blob});
+     var box=el('div');box.style.cssText='flex:1 1 180px;max-width:260px;border:1px solid #e2e8f0;border-radius:12px;padding:10px;text-align:center';
+     var img=el('img');img.alt=name;img.src=URL.createObjectURL(blob);img.style.cssText='width:100%;height:170px;object-fit:cover;border-radius:8px';
+     var cap=el('div',null,name+' ('+fmtMB(blob.size)+')');cap.style.cssText='font-size:13px;margin:8px 0;word-break:break-all;color:#0b1f3a';
+     var a=el('a',{href:img.src,download:name,class:'btn'},'Download');a.style.cssText='display:inline-block;text-decoration:none';
+     box.appendChild(img);box.appendChild(cap);box.appendChild(a);list.appendChild(box);
+    }catch(e){
+     var bad=el('div',null,files[i].name+' — could not convert. Make sure it is a real HEIC/HEIF photo.');
+     bad.style.cssText='flex:1 1 180px;max-width:260px;border:1px solid #fecaca;background:#fef2f2;border-radius:12px;padding:12px;font-size:13px;color:#991b1b';
+     list.appendChild(bad);
+    }
+   }
+   out(results.length?('Done. '+results.length+' of '+files.length+' photo(s) converted to '+ext.toUpperCase()+'. Use the Download button under each photo'+(results.length>1?', or Download All (ZIP).':'.')):'No photo could be converted. Please check the files are HEIC/HEIF photos.');
+  }catch(e){out('Error: '+(e&&e.message||e));}
+  b.disabled=false;
+ });
+ btn('Download All (ZIP)',async function(){
+  if(!results.length)return out('Convert photos first, then download all.');
+  if(results.length===1){dl(results[0].name,results[0].blob);return out('Downloading '+results[0].name+'.');}
+  out('Making ZIP…');
+  await loadScriptM('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',function(){return !!window.JSZip;});
+  var zip=new JSZip();results.forEach(function(r){zip.file(r.name,r.blob);});
+  dl('converted-photos.zip',await zip.generateAsync({type:'blob'}));
+  out('Done. '+results.length+' photos in converted-photos.zip — downloading.');
+ },true);
+ noteM('Free and private: conversion runs in your browser, photos are never uploaded. First use loads a converter library (about 1.4 MB), then it is cached.');
+},
+'video-to-mp3':function(){
+ var f=field('Choose video file (MP4, MOV, WebM)',fileIn('video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v'));
+ var br=field('MP3 quality',sel([['128','128 kbps — small file'],['192','192 kbps — balanced'],['320','320 kbps — best quality']],'192'));
+ var player=el('audio');player.controls=true;player.style.cssText='display:none;width:100%;margin-top:14px';app.appendChild(player);
+ var lastBlob=null,lastName='audio.mp3';
+ btn('Convert to MP3',async function(b){
+  var file=f.files[0];if(!file)return out('Please choose a video file first.');
+  if(file.size>200*1048576)return out('This video is '+fmtMB(file.size)+'. Browser memory works best under about 200 MB — please use a shorter or smaller video.');
+  b.disabled=true;
+  try{
+   out('Loading MP3 encoder…');
+   await loadScriptM('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js',function(){return !!window.lamejs;});
+   out('Reading audio from video…');
+   var AC=window.AudioContext||window.webkitAudioContext;
+   if(!AC)throw new Error('Your browser cannot read video audio. Try Chrome or Edge.');
+   var ctx=new AC();
+   var buf;
+   try{buf=await ctx.decodeAudioData(await file.arrayBuffer());}
+   catch(e){throw new Error('Could not read audio from this file. It may have no audio track, or use a codec your browser cannot open. MP4, MOV and WebM work best.');}
+   var channels=Math.min(2,buf.numberOfChannels),rate=buf.sampleRate;
+   var left=buf.getChannelData(0),right=channels>1?buf.getChannelData(1):null;
+   var enc=new lamejs.Mp3Encoder(channels,rate,parseInt(br.value,10));
+   var parts=[],block=1152,total=buf.length;
+   function to16(data,start,len){var a=new Int16Array(len);for(var i=0;i<len;i++){var v=Math.max(-1,Math.min(1,data[start+i]||0));a[i]=v<0?v*32768:v*32767;}return a;}
+   for(var pos=0;pos<total;pos+=block){
+    var len=Math.min(block,total-pos);
+    var chunk=channels>1?enc.encodeBuffer(to16(left,pos,len),to16(right,pos,len)):enc.encodeBuffer(to16(left,pos,len));
+    if(chunk.length)parts.push(new Uint8Array(chunk));
+    if(pos%(block*400)===0){out('Converting to MP3… '+Math.round(pos/total*100)+'%');await new Promise(function(r){setTimeout(r,0);});}
+   }
+   var end=enc.flush();if(end.length)parts.push(new Uint8Array(end));
+   lastBlob=new Blob(parts,{type:'audio/mpeg'});lastName=baseName(file)+'.mp3';
+   player.src=URL.createObjectURL(lastBlob);player.style.display='block';
+   dl(lastName,lastBlob);
+   out('Done. MP3 ready: '+lastName+' ('+fmtMB(lastBlob.size)+', '+br.value+' kbps, '+Math.round(buf.duration)+' seconds). It is downloading; press play above to check it.');
+   if(ctx.close)ctx.close();
+  }catch(e){out('Error: '+(e&&e.message||e));}
+  b.disabled=false;
+ });
+ btn('Download MP3 Again',function(){if(!lastBlob)return out('Convert a video first.');dl(lastName,lastBlob);out('Downloading '+lastName+'.');},true);
+ noteM('Free and private: audio is extracted in your browser, the video is never uploaded. Long videos take time and memory on a phone.');
+},
+'mp4-compressor':function(){
+ var f=field('Choose video file (MP4, MOV, WebM, MKV)',fileIn('video/*,.mp4,.mov,.webm,.mkv,.m4v'));
+ var preset=field('Compressed size',sel([['854|28|96','Small — 480p, best for WhatsApp'],['1280|26|96','Balanced — 720p, good quality'],['1920|23|128','High — 1080p, keep detail']],'1280|26|96'));
+ var player=el('video');player.controls=true;player.playsInline=true;player.style.cssText='display:none;width:100%;max-height:360px;margin-top:14px;border-radius:12px;background:#000';app.appendChild(player);
+ var lastBlob=null,lastName='compressed.mp4';
+ btn('Compress Video',async function(b){
+  var file=f.files[0];if(!file)return out('Please choose a video file first.');
+  if(file.size>250*1048576)return out('This video is '+fmtMB(file.size)+'. In-browser compression works best under about 100 MB and cannot handle over about 250 MB — please trim it or use a computer.');
+  b.disabled=true;
+  try{
+   out('Loading free video engine (first time about 25 MB, then cached)…');
+   await loadScriptM('https://unpkg.com/@ffmpeg/ffmpeg@0.11.0/dist/ffmpeg.min.js',function(){return !!window.FFmpeg;});
+   if(!window.__ffmpeg){
+    window.__ffmpeg=FFmpeg.createFFmpeg({log:false,corePath:'https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js'});
+   }
+   var ff=window.__ffmpeg;
+   ff.setProgress(function(p){if(p&&p.ratio>=0&&p.ratio<=1)out('Compressing… '+Math.round(p.ratio*100)+'% — keep this tab open.');});
+   if(!ff.isLoaded())await ff.load();
+   var ext=(file.name.match(/\.([a-z0-9]+)$/i)||[])[1]||'mp4';ext=ext.toLowerCase();
+   var inName='input.'+ext,outName='output.mp4';
+   out('Compressing… 0% — keep this tab open.');
+   ff.FS('writeFile',inName,await FFmpeg.fetchFile(file));
+   var parts=preset.value.split('|');
+   await ff.run('-i',inName,'-vf','scale=min('+parts[0]+'\\,iw):-2','-c:v','libx264','-preset','veryfast','-crf',parts[1],'-pix_fmt','yuv420p','-c:a','aac','-b:a',parts[2]+'k','-movflags','+faststart',outName);
+   var data=ff.FS('readFile',outName);
+   try{ff.FS('unlink',inName);ff.FS('unlink',outName);}catch(e){}
+   lastBlob=new Blob([data.buffer],{type:'video/mp4'});lastName=baseName(file)+'-compressed.mp4';
+   player.src=URL.createObjectURL(lastBlob);player.style.display='block';
+   dl(lastName,lastBlob);
+   var pct=file.size?Math.round((1-lastBlob.size/file.size)*100):0;
+   out('Done. Original '+fmtMB(file.size)+' → compressed '+fmtMB(lastBlob.size)+(pct>0?(' ('+pct+'% smaller)'):' (this video was already well compressed, so it did not get smaller — try the Small 480p option)')+'. Downloading '+lastName+'; preview above.');
+  }catch(e){out('Error: '+(e&&e.message||e)+' — check internet for the first engine load, keep the tab open, and try a smaller video if it keeps failing.');}
+  b.disabled=false;
+ });
+ btn('Download Compressed Video Again',function(){if(!lastBlob)return out('Compress a video first.');dl(lastName,lastBlob);out('Downloading '+lastName+'.');},true);
+ noteM('Free and private: compression runs in your browser, the video is never uploaded. First use downloads a video engine (about 25 MB). Long videos can take several minutes on a phone — a computer is faster.');
+},
+'gif-maker':function(){
+ var mode=field('Make GIF from',sel([['images','Photos (2 or more images)'],['video','Video clip']],'images'));
+ var imgF=field('Choose photos in order',fileIn('image/*',true));
+ var vidF=field('Or choose a video',fileIn('video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'));
+ var delay=field('Photo delay (milliseconds per photo)',sel([['200','200 ms — fast'],['350','350 ms'],['500','500 ms — normal'],['800','800 ms — slow'],['1200','1200 ms — very slow']],'500'));
+ var start=field('Video start (seconds)',inp('number',0));start.min=0;start.step='0.5';
+ var dur=field('Video length (seconds, max 10)',inp('number',3));dur.min=1;dur.max=10;dur.step='0.5';
+ var fps=field('Video frames per second',sel([['5','5 fps — smaller GIF'],['10','10 fps — smoother']],'10'));
+ var width=field('GIF width',sel([['320','320 px — small'],['480','480 px — normal'],['640','640 px — large']],'480'));
+ var preview=el('img');preview.alt='Your GIF preview';preview.style.cssText='display:none;max-width:100%;margin:16px auto;border-radius:12px;border:1px solid #e2e8f0';app.appendChild(preview);
+ var lastBlob=null;
+ function drawCover(cx,src,sw,sh,W,H){var s=Math.max(W/sw,H/sh),w=sw*s,h=sh*s;cx.fillStyle='#fff';cx.fillRect(0,0,W,H);cx.drawImage(src,(W-w)/2,(H-h)/2,w,h);}
+ btn('Make GIF',async function(b){
+  b.disabled=true;lastBlob=null;preview.style.display='none';
+  try{
+   out('Loading GIF maker…');
+   await loadScriptM('https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js',function(){return !!window.GIF;});
+   var workerUrl='https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js';
+   try{var wt=await (await fetch(workerUrl)).text();workerUrl=URL.createObjectURL(new Blob([wt],{type:'application/javascript'}));}catch(e){}
+   var W=parseInt(width.value,10),frames=[];
+   if(mode.value==='images'){
+    var files=Array.prototype.slice.call(imgF.files||[]);
+    if(files.length<2)throw new Error('Choose at least 2 photos, in the order they should play.');
+    if(files.length>60)throw new Error('Please use 60 photos or fewer so the GIF stays a sensible size.');
+    var imgs=[];
+    for(var i=0;i<files.length;i++){out('Loading photo '+(i+1)+' of '+files.length+'…');imgs.push(await loadImg(files[i]));}
+    var H=Math.max(60,Math.min(800,Math.round(W*imgs[0].naturalHeight/imgs[0].naturalWidth)));
+    imgs.forEach(function(im){var cv=document.createElement('canvas');cv.width=W;cv.height=H;drawCover(cv.getContext('2d'),im,im.naturalWidth,im.naturalHeight,W,H);frames.push(cv);});
+   }else{
+    var vf=vidF.files[0];if(!vf)throw new Error('Choose a video file first.');
+    var video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';
+    video.src=URL.createObjectURL(vf);
+    await new Promise(function(res,rej){video.onloadedmetadata=res;video.onerror=function(){rej(new Error('Could not open this video. MP4, MOV and WebM work best.'));};});
+    var from=Math.max(0,num(start,0)),len=Math.min(10,Math.max(0.5,num(dur,3))),rate=parseInt(fps.value,10);
+    if(from>=video.duration)throw new Error('Start time is after the end of the video ('+video.duration.toFixed(1)+' seconds).');
+    len=Math.min(len,video.duration-from);
+    var H2=Math.max(60,Math.min(800,Math.round(W*video.videoHeight/video.videoWidth)));
+    var count=Math.max(2,Math.round(len*rate));
+    for(var k=0;k<count;k++){
+     var t=from+(len*k/count);
+     out('Taking video frame '+(k+1)+' of '+count+'…');
+     await new Promise(function(res){var done=false;video.onseeked=function(){if(!done){done=true;res();}};video.currentTime=t;setTimeout(function(){if(!done){done=true;res();}},2500);});
+     var cv2=document.createElement('canvas');cv2.width=W;cv2.height=H2;
+     drawCover(cv2.getContext('2d'),video,video.videoWidth,video.videoHeight,W,H2);
+     frames.push(cv2);
+    }
+    URL.revokeObjectURL(video.src);
+   }
+   out('Building GIF from '+frames.length+' frames…');
+   var gif=new GIF({workers:2,quality:10,width:frames[0].width,height:frames[0].height,workerScript:workerUrl,repeat:0});
+   var frameDelay=mode.value==='images'?parseInt(delay.value,10):Math.round(1000/parseInt(fps.value,10));
+   frames.forEach(function(cv){gif.addFrame(cv,{copy:true,delay:frameDelay});});
+   gif.on('progress',function(p){out('Building GIF… '+Math.round(p*100)+'%');});
+   gif.on('finished',function(blob){
+    lastBlob=blob;preview.src=URL.createObjectURL(blob);preview.style.display='block';
+    dl('animated.gif',blob);
+    out('Done. GIF ready ('+fmtMB(blob.size)+', '+frames[0].width+'×'+frames[0].height+' px, '+frames.length+' frames). It is downloading; preview above.');
+    b.disabled=false;
+   });
+   gif.render();
+   return;
+  }catch(e){out('Error: '+(e&&e.message||e));}
+  b.disabled=false;
+ });
+ btn('Download GIF Again',function(){if(!lastBlob)return out('Make a GIF first.');dl('animated.gif',lastBlob);out('Downloading animated.gif.');},true);
+ noteM('Free and private: the GIF is made in your browser, photos and video are never uploaded. Smaller width and fewer frames make a much smaller GIF.');
+},
+'pdf-translator':function(){
+ var f=field('Choose PDF file',fileIn('.pdf,application/pdf'));
+ var paste=field('Or paste text here instead',area('','Paste text to translate…'));paste.rows=5;
+ var langs=[['auto','Auto Detect'],['en','English'],['ur','Urdu'],['ar','Arabic'],['hi','Hindi'],['pa','Punjabi'],['ps','Pashto'],['fa','Persian'],['bn','Bengali'],['es','Spanish'],['fr','French'],['de','German'],['it','Italian'],['pt','Portuguese'],['tr','Turkish'],['ru','Russian'],['zh-CN','Chinese'],['ja','Japanese'],['ko','Korean']];
+ var from=field('Translate from',sel(langs,'auto'));
+ var to=field('Translate to',sel(langs.slice(1),'ur'));
+ var pages=field('Pages (blank = all, example: 1-3)',inp('text','','1-3'));
+ var result=field('Translated text',area('','Translation will appear here…'));result.rows=10;
+ function setDir(){var rtl=['ur','ar','fa','ps'].indexOf(to.value)>=0;result.dir=rtl?'rtl':'ltr';result.style.textAlign=rtl?'right':'left';result.style.fontSize=rtl?'19px':'';result.style.lineHeight='1.9';}
+ to.onchange=setDir;setDir();
+ async function extractPdf(file){
+  if(typeof pdfjsLib==='undefined')throw new Error('PDF library could not load. Check internet and refresh.');
+  var doc=await pdfDoc(await readBuf(file));
+  var wanted=pages.value.trim()?parsePages(pages.value,doc.numPages):null;
+  if(pages.value.trim()&&!wanted.length)throw new Error('Enter valid pages. This PDF has '+doc.numPages+' page(s).');
+  var list=wanted||Array.from({length:doc.numPages},function(_,i){return i;});
+  var chunks=[];
+  for(var n=0;n<list.length;n++){
+   out('Reading PDF page '+(list[n]+1)+' of '+doc.numPages+'…');
+   var page=await doc.getPage(list[n]+1);
+   var tc=await page.getTextContent();
+   var items=tc.items.filter(function(it){return typeof it.str==='string'&&it.str.trim();})
+    .map(function(it){return{str:it.str,x:it.transform[4],y:it.transform[5]};})
+    .sort(function(a,b){return (b.y-a.y)||(a.x-b.x);});
+   var lines=[],cur=null;
+   items.forEach(function(it){
+    if(cur&&Math.abs(it.y-cur.y)<=3)cur.parts.push(it);
+    else{cur={y:it.y,parts:[it]};lines.push(cur);}
+   });
+   var text=lines.map(function(l){return l.parts.sort(function(a,b){return a.x-b.x;}).map(function(p){return p.str;}).join(' ');}).join('\n');
+   if(text.trim())chunks.push(text.trim());
+  }
+  return chunks.join('\n\n');
+ }
+ function splitChunks(text,max){
+  var pieces=text.split(/\n{2,}/),outC=[],cur='';
+  function push(s){if(s.trim())outC.push(s.trim());}
+  pieces.forEach(function(p){
+   var sentences=p.match(/[^.!?\n]+[.!?]*\s*/g)||[p];
+   sentences.forEach(function(s){
+    while(s.length>max){if(cur){push(cur);cur='';}push(s.slice(0,max));s=s.slice(max);}
+    if((cur+' '+s).length>max){push(cur);cur=s;}else cur=cur?cur+' '+s:s;
+   });
+   if(cur){push(cur);cur='';}
+  });
+  return outC;
+ }
+ async function translateChunk(text){
+  try{
+   var url='https://translate.googleapis.com/translate_a/single?client=gtx&sl='+encodeURIComponent(from.value)+'&tl='+encodeURIComponent(to.value)+'&dt=t&q='+encodeURIComponent(text);
+   var r=await fetch(url);if(!r.ok)throw new Error('translate service '+r.status);
+   var data=await r.json();
+   var t=(data[0]||[]).map(function(s){return s&&s[0]?s[0]:'';}).join('');
+   if(t.trim())return t;
+   throw new Error('empty translation');
+  }catch(e){
+   var subs=splitChunks(text,420),done=[];
+   for(var i=0;i<subs.length;i++){
+    var pair=(from.value==='auto'?'en':from.value)+'|'+to.value;
+    var r2=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(subs[i])+'&langpair='+encodeURIComponent(pair));
+    var d2=await r2.json();
+    var t2=d2&&d2.responseData&&d2.responseData.translatedText;
+    if(!t2||/MYMEMORY WARNING|INVALID/i.test(t2))throw new Error('Free translation limit reached for now. Please try again later, or translate fewer pages at a time.');
+    done.push(t2);
+   }
+   return done.join(' ');
+  }
+ }
+ btn('Translate',async function(b){
+  b.disabled=true;result.value='';
+  try{
+   var text=paste.value.trim();
+   if(!text){
+    if(!f.files[0])throw new Error('Choose a PDF file, or paste text in the box.');
+    text=await extractPdf(f.files[0]);
+   }
+   if(!text.trim())throw new Error('No selectable text found in this PDF. It is probably scanned photos — first extract text with our OCR — Image to Text tool, then paste it here.');
+   if(from.value===to.value)throw new Error('Choose a different language to translate to.');
+   var chunks=splitChunks(text,1100),done=[];
+   for(var i=0;i<chunks.length;i++){
+    out('Translating part '+(i+1)+' of '+chunks.length+'…');
+    done.push(await translateChunk(chunks[i]));
+    result.value=done.join('\n\n');
+   }
+   setDir();
+   out('Done. Translated '+text.length.toLocaleString()+' characters. Copy it or download the text file below. Machine translation can make mistakes — check important documents carefully.');
+  }catch(e){out('Error: '+(e&&e.message||e));}
+  b.disabled=false;
+ });
+ copyBtn(function(){return result.value;});
+ btn('Download Translation (TXT)',function(){
+  if(!result.value.trim())return out('Translate first, then download.');
+  dlText('translated-text.txt',result.value);
+  out('Downloading translated-text.txt.');
+ },true);
+ noteM('Privacy: the PDF file stays in your browser; only the extracted text is sent to Google Translate for translation. Do not translate secret documents. Scanned photo PDFs have no text — use our OCR tool first.');
+}
+};
+
+var ALL={};[PDFTOOLS,IMGTOOLS,TEXTTOOLS,OFFICETOOLS,FINTOOLS,DEVTOOLS,SOCIALTOOLS,UTILTOOLS,TRACKINGTOOL,OFFICE2TOOLS,BGTOOL,MEDIATOOLS].forEach(function(g){Object.keys(g).forEach(function(k){ALL[k]=g[k];});});
 if(ALL[slug]){ALL[slug]();finish();}
 else{out('Tool loading…');finish();}
 })();

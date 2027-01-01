@@ -927,16 +927,84 @@ if(O('oSgBtn'))O('oSgBtn').onclick=async function(){var f=O('oSgFile').files[0];
   oDl('signed.pdf',new Blob([await doc.save()],{type:'application/pdf'}));
   O('oSgOut').textContent='Done! Signature placed at the bottom-right of the last page.';
  }catch(e){O('oSgOut').textContent='Could not sign this PDF.';}};
-// OCR image to text (Tesseract.js CDN)
-if(O('oOcrBtn'))O('oOcrBtn').onclick=async function(){var f=O('oOcrFile').files[0];
+// OCR image to text — Urdu improved: urd+eng, photo clean-up, page mode, confidence, RTL, download.
+function oOcrClean(img){
+ var target=Math.min(3000,Math.max(1600,img.naturalWidth));
+ var scale=target/img.naturalWidth;
+ var c=document.createElement('canvas');
+ c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);
+ var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+ x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+ x.drawImage(img,0,0,c.width,c.height);
+ try{
+  var id=x.getImageData(0,0,c.width,c.height),d=id.data,hist=new Array(256).fill(0),i,g;
+  for(i=0;i<d.length;i+=4){g=Math.round(0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]);d[i]=d[i+1]=d[i+2]=g;hist[g]++;}
+  var total=c.width*c.height,lo=0,hi=255,acc=0;
+  for(i=0;i<256;i++){acc+=hist[i];if(acc>total*0.02){lo=i;break;}}
+  acc=0;for(i=255;i>=0;i--){acc+=hist[i];if(acc>total*0.02){hi=i;break;}}
+  if(hi-lo>30){for(i=0;i<d.length;i+=4){g=Math.max(0,Math.min(255,Math.round((d[i]-lo)*255/(hi-lo))));d[i]=d[i+1]=d[i+2]=g;}}
+  x.putImageData(id,0,0);
+  // light sharpen, blended so Urdu strokes stay smooth
+  var src=x.getImageData(0,0,c.width,c.height),sd=src.data;
+  var outId=x.createImageData(c.width,c.height),od=outId.data,W=c.width,H=c.height;
+  for(var yy=0;yy<H;yy++)for(var xx=0;xx<W;xx++){
+   var o=(yy*W+xx)*4;
+   var up=sd[(Math.max(0,yy-1)*W+xx)*4],dn=sd[(Math.min(H-1,yy+1)*W+xx)*4];
+   var lf=sd[(yy*W+Math.max(0,xx-1))*4],rt=sd[(yy*W+Math.min(W-1,xx+1))*4];
+   var v=sd[o]*1.6-(up+dn+lf+rt)*0.15;
+   v=Math.max(0,Math.min(255,Math.round(v)));
+   od[o]=od[o+1]=od[o+2]=v;od[o+3]=255;
+  }
+  x.putImageData(outId,0,0);
+ }catch(e){}
+ return c;
+}
+if(O('oOcrFile'))O('oOcrFile').onchange=function(){
+ var f=this.files[0];if(!f||!O('oOcrImg'))return;
+ O('oOcrImg').src=URL.createObjectURL(f);O('oOcrImg').style.display='block';
+ O('oOcrOut').textContent='Photo ready. Choose language and press Extract Text. Urdu + English works best for mixed pages.';
+};
+if(O('oOcrBtn'))O('oOcrBtn').onclick=async function(){
+ var f=O('oOcrFile').files[0];
  if(!f){O('oOcrOut').textContent='Choose an image with text first.';return;}
  if(typeof Tesseract==='undefined'){O('oOcrOut').textContent='OCR library could not load. Check internet and refresh.';return;}
- O('oOcrOut').textContent='Reading text... first time can take a minute.';
- try{var res=await Tesseract.recognize(f,O('oOcrLang').value,{logger:function(m){if(m.status==='recognizing text')O('oOcrOut').textContent='Reading text... '+Math.round(m.progress*100)+'%';}});
-  O('oOcrText').value=res.data.text.trim();
-  O('oOcrOut').textContent='Done! Check the text — OCR can make mistakes, especially on blurry photos.';
- }catch(e){O('oOcrOut').textContent='Could not read text from this image.';}};
-if(O('oOcrCopy'))O('oOcrCopy').onclick=function(){oCopy(O('oOcrText').value);};
+ var lang=O('oOcrLang').value,btnEl=O('oOcrBtn');
+ btnEl.disabled=true;
+ O('oOcrOut').textContent='Preparing photo… first time the language file downloads and can take a minute.';
+ try{
+  var input=f;
+  if(O('oOcrClean')&&O('oOcrClean').checked){
+   var img=await new Promise(function(res,rej){var im=new Image();im.onload=function(){res(im);};im.onerror=rej;im.src=URL.createObjectURL(f);});
+   input=oOcrClean(img);
+  }
+  var worker=await Tesseract.createWorker(lang,1,{logger:function(m){
+   if(m.status==='recognizing text')O('oOcrOut').textContent='Reading text… '+Math.round(m.progress*100)+'%';
+   else if(m.status&&m.progress!=null)O('oOcrOut').textContent='Loading language… '+Math.round(m.progress*100)+'%';
+  }});
+  await worker.setParameters({tessedit_pageseg_mode:(O('oOcrMode')?O('oOcrMode').value:'3'),preserve_interword_spaces:'1'});
+  var res=await worker.recognize(input);
+  await worker.terminate();
+  var text=(res.data.text||'').trim();
+  var ta=O('oOcrText');ta.value=text;
+  var rtl=/urd|ara/.test(lang);
+  ta.dir=rtl?'rtl':'ltr';ta.style.textAlign=rtl?'right':'left';
+  ta.style.fontSize=rtl?'20px':'';ta.style.lineHeight='2';
+  var conf=res.data.confidence!=null?Math.round(res.data.confidence):null;
+  O('oOcrOut').textContent=text
+   ?('Done! '+(conf!=null?('Confidence about '+conf+'%. '):'')+'Check the text — Urdu OCR works best on clear, straight, printed text; handwriting and blur cause mistakes.')
+   :'No text was found. Try a clearer, straighter, well-lit photo, or a different language / page mode.';
+ }catch(e){O('oOcrOut').textContent='Could not read text from this image. Check internet for the first language download, then try again.';}
+ btnEl.disabled=false;
+};
+if(O('oOcrCopy'))O('oOcrCopy').onclick=function(){
+ if(!O('oOcrText').value.trim()){O('oOcrOut').textContent='Extract text first, then copy.';return;}
+ oCopy(O('oOcrText').value);O('oOcrOut').textContent='Copied.';
+};
+if(O('oOcrDl'))O('oOcrDl').onclick=function(){
+ if(!O('oOcrText').value.trim()){O('oOcrOut').textContent='Extract text first, then download.';return;}
+ oDl('ocr-text.txt',new Blob([O('oOcrText').value],{type:'text/plain;charset=utf-8'}));
+ O('oOcrOut').textContent='Downloading ocr-text.txt.';
+};
 // Document scanner (enhance photo of a document)
 var oScanImg=null;
 if(O('oScFile'))O('oScFile').onchange=function(){var f=this.files[0];if(!f)return;
