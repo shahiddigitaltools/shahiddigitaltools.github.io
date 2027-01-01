@@ -57,3 +57,56 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;margin:7px 0}footer 
 .content p,.content li{line-height:1.7;color:#33415c}.content a{color:#ea580c;font-weight:700}
 .relh{color:#0b1f3a;margin:30px 0 16px}
 @media(max-width:640px){.toolh1{font-size:26px}}
+
+/* Reference design 1 Jan 2027 */
+.topbar{background:#071426;color:#e2e8f0;font-size:14px;font-weight:600}
+.topbar-in{max-width:1240px;margin:auto;display:flex;align-items:center;gap:18px;padding:9px 18px;flex-wrap:wrap}
+.topbar a:hover{color:#fb923c}.topbar .sep{width:1px;height:18px;background:#334155}
+.topbar .social{margin-left:auto;display:flex;gap:8px}
+.topbar .social a{width:26px;height:26px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:#1877f2;color:#fff;font-weight:800;font-size:13px}
+.topbar .social a:nth-child(2){background:#ff0000}.topbar .social a:nth-child(3){background:#0a66c2}
+.ticker{background:linear-gradient(90deg,#ea580c,#f97316,#ea580c);color:#fff;overflow:hidden;padding:9px 0;font-weight:800;font-size:15px}
+.ticker-track{display:flex;width:max-content;animation:tickerMove 45s linear infinite}
+.ticker:hover .ticker-track{animation-play-state:paused}
+.ticker-set{display:flex;align-items:center;gap:26px;padding-right:26px;white-space:nowrap}
+.ticker-set i{font-style:normal;opacity:.7}
+@keyframes tickerMove{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.ticker-track{animation:none}}
+header{background:linear-gradient(135deg,#0b1f3a,#102f57)}
+.nav{max-width:1240px}
+.logo{display:flex;align-items:center;gap:12px;font-size:27px}
+.logomark{width:46px;height:46px;flex:none}
+.logotext b{color:#f97316;font-weight:800}
+.logo small{letter-spacing:4px;margin-top:2px}
+.nav nav{align-items:center;gap:6px}
+.nav nav a{padding:9px 13px;border-radius:9px}
+.nav nav a.homebtn{background:#f97316;color:#fff}
+.nav nav a:hover{background:rgba(249,115,22,.18);color:#fff}
+.hero{background:radial-gradient(900px 420px at 85% 0%,#1d4e89 0%,transparent 60%),linear-gradient(135deg,#0b1f3a,#123a6b);padding:34px 18px 46px;text-align:left}
+.hero-in{max-width:1240px;margin:auto;display:grid;grid-template-columns:340px 1fr;gap:26px;align-items:center}
+.hero-art{width:100%;max-width:340px}
+.hero-text{text-align:center}
+.hero h1{font-size:52px;line-height:1.08}
+.hero h1 span{color:#facc15;text-decoration:underline;text-decoration-color:#f97316;text-decoration-thickness:5px;text-underline-offset:8px}
+.hero p{font-size:18px;max-width:780px}
+.searchbox{max-width:760px;border-radius:14px;align-items:center;padding-left:14px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.searchbox .sicon{font-size:18px}
+.searchbox button{padding:17px 30px;font-size:17px}
+.wrap{max-width:1240px}
+.cats{justify-content:flex-start;gap:12px}
+.cats button{border:1.5px solid #d7e0ee;background:#fff;color:#17233b;padding:11px 18px;font-size:15px;box-shadow:0 2px 8px rgba(11,31,58,.06)}
+.cats button .catic{margin-right:2px}
+.cats button.active{background:#0b1f3a;color:#fff;border-color:#0b1f3a}
+.cats button:hover{background:#0b1f3a;color:#fff}
+.grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
+.card{text-align:center;padding:26px 22px;border:1px solid #e6ecf5;border-top:5px solid #f97316;border-radius:18px;display:flex;flex-direction:column;align-items:center}
+.card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(11,31,58,.14)}
+.card{transition:transform .15s,box-shadow .15s}
+.card .icon{font-size:52px;line-height:1.15;min-height:64px;display:flex;align-items:center}
+.card h3{font-size:21px}
+.card p{flex:1}
+.card a.btn{background:#0b1f3a;padding:12px 24px;border-radius:10px}
+.card a.btn::before{content:"⚡ "}
+footer{background:linear-gradient(135deg,#0b1f3a,#102f57)}
+@media(max-width:860px){.hero-in{grid-template-columns:1fr}.hero-art{margin:auto;max-width:260px}.hero h1{font-size:34px}}
+@media(max-width:640px){.topbar-in{gap:10px;font-size:13px}.topbar .social{margin-left:0}.logo{font-size:22px}.logomark{width:38px;height:38px}.searchbox button{padding:15px 16px}.cats{justify-content:center}.ticker{font-size:14px}}
