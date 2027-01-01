@@ -27,7 +27,7 @@ function esc(s){return (''+s).replace(/[&<>"']/g,function(c){return{'&':'&amp;',
 var PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 function pdfDoc(buf,pw){if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS;return pdfjsLib.getDocument({data:buf,password:pw||undefined}).promise;}
 async function pdfLibDoc(f){return PDFLib.PDFDocument.load(await readBuf(f),{ignoreEncryption:true});}
-function parsePages(str,total){var set=[];(str||'').split(',').forEach(function(p){p=p.trim();if(!p)return;var m=p.match(/^(\d+)\s*-\s*(\d+)$/);if(m){for(var i=+m[1];i<=+m[2];i++)if(i>=1&&i<=total&&set.indexOf(i-1)<0)set.push(i-1);}else{var n=parseInt(p,10);if(n>=1&&n<=total&&set.indexOf(n-1)<0)set.push(n-1);}});return set;}
+function parsePages(str,total){var set=[];(str||'').split(',').forEach(function(p){p=p.trim();if(!p)return;var m=p.match(/^(\d+)\s*-\s*(\d+)$/);if(m){var a=Math.min(+m[1],+m[2]),b=Math.max(+m[1],+m[2]);for(var i=a;i<=b;i++)if(i>=1&&i<=total&&set.indexOf(i-1)<0)set.push(i-1);}else{var n=parseInt(p,10);if(n>=1&&n<=total&&set.indexOf(n-1)<0)set.push(n-1);}});return set;}
 
 /* ---------- PDF tools ---------- */
 var PDFTOOLS={

@@ -40,9 +40,32 @@ function pdfItemsToLines(items){
  });
  return lines;
 }
+// Column boundaries seekho: table mein har row ke column ke darmiyan gap
+// taqreeban ek hi x jagah par bar bar aata hai (chahe gap chhota hi ho, jaise
+// Num | Qty). Aisi dohrai jane wali jagah = pakka column boundary.
+function pdfLearnBoundaries(rawLines){
+ var clusters=[];
+ (rawLines||[]).forEach(function(line,li){
+  var items=line.items.filter(function(it){return it.str.trim();})
+   .slice().sort(function(a,b){return a.x-b.x;});
+  for(var i=1;i<items.length;i++){
+   var prev=items[i-1],it=items[i];
+   var prevEnd=prev.x+(prev.width||prev.str.trim().length*(prev.height||10)*0.5);
+   var gap=it.x-prevEnd;
+   if(gap<-3||gap>40)continue;
+   if(/^[.,;:!?%\)\]\/]/.test(it.str.trim()))continue;
+   var mid=(prevEnd+it.x)/2,found=null;
+   for(var j=0;j<clusters.length;j++)if(Math.abs(clusters[j].mid-mid)<=10){found=clusters[j];break;}
+   if(found){found.sum+=mid;found.lines[li]=1;found.mid=found.sum/Object.keys(found.lines).length;}
+   else{var c={mid:mid,sum:mid,lines:{}};c.lines[li]=1;clusters.push(c);}
+  }
+ });
+ return clusters.filter(function(c){return Object.keys(c.lines).length>=3;})
+  .map(function(c){return c.mid;}).sort(function(a,b){return a-b;});
+}
 // Ek line ko table ke cells mein todo: bara horizontal gap = naya column,
 // chhota word-gap = usi cell mein space. 2+ spaces/tabs bhi column separator hain.
-function pdfLineToSegments(line){
+function pdfLineToSegments(line,boundaries){
  var rtl=line.items.filter(function(it){return it.dir==='rtl';}).length>line.items.length/2;
  var parts=line.items.slice().sort(function(a,b){return rtl?(b.x-a.x):(a.x-b.x);});
  var segments=[],cur=null,prev=null;
@@ -68,8 +91,14 @@ function pdfLineToSegments(line){
     gap=rtl?(prev.x-(it.x+(it.width||0))):(it.x-(prev.x+prevW));}
    var glued=/^[.,;:!?%\)\]\/]/.test(piece)||/[\(\[\{\$€£¥\/\-]$/.test(cur.text);
    var close=gap!==null&&gap<Math.max(1,(it.height||10)*0.12);
-   var bigGap=gap!==null&&gap>Math.max(14,(it.height||10)*1.4);
-   if(bigGap&&!glued){startSeg(piece,it,pc.x,pc.end);}
+   var bigGap=gap!==null&&gap>Math.max(9,(it.height||10)*0.9);
+   // Seekhi hui column boundary ke paar wala item = naya column, gap chhota ho tab bhi.
+   var crosses=false;
+   if(boundaries&&prev){var prevC=prev.x+(prev.width||0)/2,itC=it.x+(it.width||0)/2;
+    crosses=boundaries.some(function(b){return (prevC<b&&itC>=b)||(prevC>=b&&itC<b);});}
+   // Do number chipke hue hon (Num 16887 | Qty 540.00) to chhota gap bhi column hai.
+   var numCol=gap!==null&&gap>=1.5&&/[\d]$/.test(cur.text)&&/^[\d]/.test(piece);
+   if((bigGap||crosses||numCol)&&!glued){startSeg(piece,it,pc.x,pc.end);}
    else{
     var explicitSpace=/^\s/.test(raw)||(prev&&/\s$/.test(prev.str));
     cur.text+=((!glued&&!close&&(explicitSpace||gap===null||gap>0))?' ':'')+piece;
@@ -80,10 +109,52 @@ function pdfLineToSegments(line){
  });
  return{segments:segments,rtl:rtl};
 }
+// Kabhi PDF do column ko ek hi chipka hua number bana deta hai, jaise
+// Num 16887 + Qty 1,000.00 = "168871,000.00" (comma ghalat jagah par).
+// Aisi surat mein wohi prefix bar bar aata hai — usi se split seekho.
+// Koi digit remove nahi hota, sirf do column mein bant jata hai.
+function pdfSplitGluedSegments(allLines){
+ var cand=[];
+ allLines.forEach(function(l){l.segments.forEach(function(sg){
+  if(/^\d[\d,]*\.\d{2}$/.test(sg.text)){
+   var intPart=sg.text.split('.')[0],groups=intPart.split(',');
+   var invalid=groups.length>1&&(groups[0].length>3||groups.slice(1).some(function(g){return g.length!==3;}));
+   if(invalid||intPart.replace(/,/g,'').length>=7)cand.push({line:l,seg:sg,invalid:invalid});}});});
+ if(cand.length<3)return;
+ var best=null;
+ for(var L=3;L<=9;L++){
+  var counts={},matched=0,invalidMatched=0;
+  cand.forEach(function(c){var t=c.seg.text;
+   if(/^\d+$/.test(t.slice(0,L))&&/^\d{1,3}(,\d{3})*\.\d{2}$/.test(t.slice(L))){
+    matched++;if(c.invalid)invalidMatched++;
+    var p=t.slice(0,L);counts[p]=(counts[p]||0)+1;}});
+  Object.keys(counts).forEach(function(p){
+   if(counts[p]>=3&&invalidMatched>=2&&counts[p]>=matched*0.6&&(!best||counts[p]>best.count))
+    best={L:L,prefix:p,count:counts[p]};});
+ }
+ if(!best)return;
+ var ranges=[];
+ cand.forEach(function(c){var t=c.seg.text;
+  if(t.slice(0,best.L)!==best.prefix||!/^\d{1,3}(,\d{3})*\.\d{2}$/.test(t.slice(best.L)))return;
+  var idx=c.line.segments.indexOf(c.seg),w=c.seg.end-c.seg.x,cut=c.seg.x+w*best.L/t.length;
+  ranges.push({x:c.seg.x,end:c.seg.end});
+  c.line.segments.splice(idx,1,
+   {text:t.slice(0,best.L),x:c.seg.x,end:cut},
+   {text:t.slice(best.L),x:cut,end:c.seg.end});});
+ // Header bhi chipka ho sakta hai: NumQty -> Num | Qty (usi column jagah par ho to).
+ allLines.forEach(function(l){for(var i=0;i<l.segments.length;i++){var sg=l.segments[i];
+  var m=sg.text.match(/^([A-Z][a-z]+)([A-Z][a-z]+)$/);
+  if(m&&ranges.some(function(r){return sg.x<r.end&&sg.end>r.x;})){
+   var w=sg.end-sg.x,cut=sg.x+w*m[1].length/sg.text.length;
+   l.segments.splice(i,1,{text:m[1],x:sg.x,end:cut},{text:m[2],x:cut,end:sg.end});i++;}}});
+}
 // Sab pages ki lines ko ek hi table (rows x columns) mein badlo.
 function pdfPagesToTableRows(pages){
- var allLines=[];
- (pages||[]).forEach(function(items){pdfItemsToLines(items).forEach(function(line){allLines.push(pdfLineToSegments(line));});});
+ var rawLines=[];
+ (pages||[]).forEach(function(items){pdfItemsToLines(items).forEach(function(line){rawLines.push(line);});});
+ var boundaries=pdfLearnBoundaries(rawLines);
+ var allLines=rawLines.map(function(line){return pdfLineToSegments(line,boundaries);});
+ pdfSplitGluedSegments(allLines);
  allLines=allLines.filter(function(l){return l.segments.length;});
  if(!allLines.length)return[];
  var rtlLines=allLines.filter(function(l){return l.rtl;}).length>allLines.length/2;
@@ -97,7 +168,7 @@ function pdfPagesToTableRows(pages){
   var found=null;
   for(var i=0;i<cols.length;i++){var c=cols[i];
    var overlap=Math.min(sg.end,c.maxEnd)-Math.max(sg.x,c.minX);
-   if(Math.abs(sg.x-c.minX)<=18||Math.abs(sg.end-c.maxEnd)<=18||overlap>=Math.min(10,(sg.end-sg.x)*0.3)){found=c;break;}}
+   if(Math.abs(sg.x-c.minX)<=10||Math.abs(sg.end-c.maxEnd)<=10||overlap>=Math.min(12,(sg.end-sg.x)*0.5)){found=c;break;}}
   if(found){found.minX=Math.min(found.minX,sg.x);found.maxEnd=Math.max(found.maxEnd,sg.end);}
   else cols.push({minX:sg.x,maxEnd:sg.end});
  });
@@ -251,7 +322,7 @@ if($2('resBtn'))$2('resBtn').onclick=function(){var esc=function(s){return (s||'
 // Merge PDF (pdf-lib from CDN, files stay in browser)
 if($2('pdfBtn'))$2('pdfBtn').onclick=function(){var files=$2('pdfFiles').files;if(files.length<2){$2('pdfOut').textContent='Choose 2 or more PDF files first.';return;}if(typeof PDFLib==='undefined'){$2('pdfOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfOut').textContent='Merging...';(async function(){try{var merged=await PDFLib.PDFDocument.create();for(var i=0;i<files.length;i++){var bytes=await files[i].arrayBuffer();var doc=await PDFLib.PDFDocument.load(bytes);var pages=await merged.copyPages(doc,doc.getPageIndices());pages.forEach(function(p){merged.addPage(p);});}var out=await merged.save();var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'application/pdf'}));a.download='merged.pdf';a.click();$2('pdfOut').textContent='Done! '+files.length+' PDFs merged and downloaded.';}catch(e){$2('pdfOut').textContent='Could not merge. Make sure files are valid PDFs.';}})();};
 // PDF to text (pdf.js from CDN, honest: text only, layout not kept)
-if($2('pdfTxtBtn'))$2('pdfTxtBtn').onclick=function(){var f=$2('pdfTxtFile').files[0];if(!f){$2('pdfTxtOut').textContent='Choose a PDF file first.';return;}if(typeof pdfjsLib==='undefined'){$2('pdfTxtOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfTxtOut').textContent='Reading PDF...';f.arrayBuffer().then(function(buf){return pdfjsLib.getDocument({data:buf}).promise;}).then(async function(pdf){var text='';for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i);var tc=await page.getTextContent();text+=tc.items.map(function(it){return it.str;}).join(' ')+'\n\n';}$2('pdfTxtArea').value=text;$2('pdfTxtOut').textContent='Text extracted from '+pdf.numPages+' page(s). Copy or download below.';}).catch(function(){$2('pdfTxtOut').textContent='Could not read this PDF.';});};
+if($2('pdfTxtBtn'))$2('pdfTxtBtn').onclick=function(){var f=$2('pdfTxtFile').files[0];if(!f){$2('pdfTxtOut').textContent='Choose a PDF file first.';return;}if(typeof pdfjsLib==='undefined'){$2('pdfTxtOut').textContent='PDF library could not load. Check internet and refresh.';return;}$2('pdfTxtOut').textContent='Reading PDF...';f.arrayBuffer().then(function(buf){return pdfjsLib.getDocument({data:buf}).promise;}).then(async function(pdf){var text='';for(var i=1;i<=pdf.numPages;i++){var page=await pdf.getPage(i);var tc=await page.getTextContent();var items=tc.items.filter(function(it){return typeof it.str==='string';}).map(function(it){return{str:it.str,x:it.transform[4],y:it.transform[5],width:it.width||0,height:it.height||Math.abs(it.transform[3])||0,dir:it.dir||''};});var rows=pdfPagesToTableRows([items]);text+=rows.map(function(r){return r.join('\t');}).join('\n')+'\n\n';}$2('pdfTxtArea').value=text;$2('pdfTxtOut').textContent='Text extracted from '+pdf.numPages+' page(s). Copy or download below.';}).catch(function(){$2('pdfTxtOut').textContent='Could not read this PDF.';});};
 if($2('pdfTxtDl'))$2('pdfTxtDl').onclick=function(){if(!$2('pdfTxtArea').value.trim()){$2('pdfTxtOut').textContent='Extract text from a PDF first, then download.';return;}var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$2('pdfTxtArea').value],{type:'application/msword'}));a.download='pdf-text.doc';a.click();};
 if($2('pdfTxtCopy'))$2('pdfTxtCopy').onclick=function(){copy2($2('pdfTxtArea').value);};
 }
@@ -739,11 +810,11 @@ if(O('oPhBtn'))O('oPhBtn').onclick=async function(){var f=O('oPhFile').files[0];
  if(!oPdfJsReady('oPhOut'))return;
  O('oPhOut').textContent='Reading PDF...';
  try{var pages=await oPdfTextPages(f),body='';
-  pages.forEach(function(items,pi){body+='<h2>Page '+(pi+1)+'</h2>\n';
-   var rows={};items.forEach(function(it){var k=Math.round(it.y/4)*4;(rows[k]=rows[k]||[]).push(it);});
-   Object.keys(rows).map(Number).sort(function(a,b){return b-a;}).forEach(function(k){
-    body+='<p>'+rows[k].sort(function(a,b){return a.x-b.x;}).map(function(it){return oEsc(it.str);}).join(' ')+'</p>\n';});});
-  var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Converted PDF</title></head><body style="font-family:Arial;line-height:1.6">'+body+'</body></html>';
+  pages.forEach(function(items,pi){body+='<h2>Page '+(pi+1)+'</h2>\n<table>\n';
+   pdfPagesToTableRows([items]).forEach(function(r){
+    body+='<tr>'+r.map(function(c){return '<td>'+oEsc(c)+'</td>';}).join('')+'</tr>\n';});
+   body+='</table>\n';});
+  var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Converted PDF</title><style>table{border-collapse:collapse;margin:12px 0}td{border:1px solid #ccc;padding:6px 10px;text-align:left}</style></head><body style="font-family:Arial;line-height:1.6">'+body+'</body></html>';
   oDl('pdf-to-html.html',new Blob([html],{type:'text/html'}));
   O('oPhOut').textContent='Done! HTML file downloaded. Note: text only with approximate layout — images and exact design are not kept.';
  }catch(e){O('oPhOut').textContent='Could not convert this PDF.';}};
