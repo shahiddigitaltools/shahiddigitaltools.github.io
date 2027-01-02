@@ -300,12 +300,18 @@ function pdfHeaderDrivenRows(allLines){
   var dataRows=0,numericRows=0;
   for(var j=li+1;j<Math.min(allLines.length,li+40);j++){
    var segs=allLines[j].segments;
-   if(segs.length>=2)dataRows++;
+   // Ek hi segment mein do number ("16887 540.00") bhi data row hai,
+   // warna pehle page ka header reject ho kar baad wala header chun liya
+   // jata tha aur pehle page ki rows title samajh kar ek cell mein reh jati theen.
+   var spacedNumeric=segs.some(function(sg){
+    return toks(sg.text).filter(function(t){return NUM.test(t.text);}).length>=2;});
+   if(segs.length>=2||spacedNumeric)dataRows++;
    if(segs.some(function(sg){return toks(sg.text).some(function(t){return NUM.test(t.text);});}))numericRows++;
   }
   if(dataRows<3||numericRows<3)return;
-  var score=known*10+dataRows;
-  if(!best||score>best.score)best={index:li,score:score};
+  // Sab se pehla qualifying header chuno: report har page par header dohrata
+  // hai, baad walay header ko chunne se pehle pages ki rows title ban jati hain.
+  if(!best)best={index:li,score:known*10+dataRows};
  });
  if(!best)return null;
  var headerLine=allLines[best.index];
@@ -359,16 +365,19 @@ function pdfHeaderDrivenRows(allLines){
   if(ts.length<2)return[sg];
   var numeric=ts.filter(function(t){return NUM.test(t.text);});
   if(numeric.length<2)return[sg];
+  // Title/date line ("December 1 - 25, 2026") na toote: text ke sath walay
+  // number tabhi column hain jab aakhir mein decimal wala amount ho.
+  var run=0;
+  for(var ri=ts.length-1;ri>=0;ri--){if(!NUM.test(ts[ri].text))break;run++;}
+  if(run<2)return[sg];
+  if(run<ts.length&&!ts.slice(ts.length-run).some(function(t){return /[.,]\d/.test(t.text);}))
+   return[sg];
   var parts=segParts(sg);
   var mapped=parts.map(function(p){return colForStart((p.x+p.end)/2);});
-  var distinct={};mapped.forEach(function(i){distinct[i]=1;});
-  if(Object.keys(distinct).length<2){
-   // Jagah ka andaza tang ho to tartib se agle column mein rakho,
-   // lekin sirf jab segment header ke do column ke darmiyan phaila ho.
-   var first=colForStart(sg.x);
-   if(first+numeric.length-1>=cols.length)return[sg];
-   return parts;
-  }
+  // Do number ek segment mein hon to hamesha alag hisso mein todo, chahe
+  // jagah ka andaza dono ko ek hi column mein dikhaye. Column assignment
+  // (sharePenalty) unhein alag column mein rakhega — do number ek cell
+  // mein kabhi nahi.
   return parts;
  }
  var headerKey=cols.map(function(c){return norm(c.text);}).join('|');
@@ -445,6 +454,49 @@ function pdfHeaderDrivenRows(allLines){
  });
  return rows;
 }
+// Akhri safety-net: koi bhi cell jismein do number space se jude hon
+// ("16887 540.00", "16887 1,000.00") woh do alag column mein bant jaye,
+// chahe upar wali kisi bhi stage se woh ek cell mein reh gaya ho.
+// Sirf tab jab aisi rows bar bar ayen (table ki pehchan) ya sath wala
+// cell khali ho; title/date/customer line nahi tootti, digit remove nahi hota.
+function pdfSplitNumericCells(rows){
+ var NUM=/^-?[$€£¥]?\d[\d,]*(\.\d+)?%?$/;
+ function numericRun(text){
+  var toks=(''+text).trim().split(/\s+/).filter(Boolean);
+  if(toks.length<2)return null;
+  var run=0;
+  for(var i=toks.length-1;i>=0;i--){if(!NUM.test(toks[i]))break;run++;}
+  if(run<2)return null;
+  var numeric=toks.slice(toks.length-run);
+  var hasDecimal=numeric.some(function(t){return /[.,]\d/.test(t);});
+  if(run<toks.length&&!hasDecimal)return null;
+  return{toks:toks,run:run};
+ }
+ var candRows=0;
+ rows.forEach(function(r){if(r.some(function(c){return numericRun(c);}))candRows++;});
+ if(candRows<3)return rows;
+ return rows.map(function(r){
+  var out=r.slice();
+  for(var ci=0;ci<out.length;ci++){
+   var info=numericRun(out[ci]);
+   if(!info)continue;
+   var prefix=info.toks.slice(0,info.toks.length-info.run).join(' ');
+   var numeric=info.toks.slice(info.toks.length-info.run);
+   var parts=(prefix?[prefix]:[]).concat(numeric);
+   // Pehla hissa isi cell mein, baqi aglay khali cells mein; jagah na ho
+   // to row ke akhir mein naye column jod do (koi digit ghayab nahi hota).
+   out[ci]=parts[0];
+   for(var k=1;k<parts.length;k++){
+    var target=ci+k;
+    while(target>=out.length)out.push('');
+    if(out[target]==='')out[target]=parts[k];
+    else out.splice(target,0,parts[k]);
+   }
+   ci+=parts.length-1;
+  }
+  return out;
+ });
+}
 // Sab pages ki lines ko ek hi table (rows x columns) mein badlo.
 function pdfPagesToTableRows(pages){
  var rawLines=[];
@@ -456,7 +508,7 @@ function pdfPagesToTableRows(pages){
  allLines=allLines.filter(function(l){return l.segments.length;});
  if(!allLines.length)return[];
  var headerRows=pdfHeaderDrivenRows(allLines);
- if(headerRows&&headerRows.length)return headerRows;
+ if(headerRows&&headerRows.length)return pdfSplitNumericCells(headerRows);
  var rtlLines=allLines.filter(function(l){return l.rtl;}).length>allLines.length/2;
  // Column ki jagah un lines se seekho jin mein 2+ cells hain (asal table lines).
  var candidates=[];
@@ -505,7 +557,7 @@ function pdfPagesToTableRows(pages){
    return cell;});
   rows.push(row);extra.forEach(function(r){rows.push(r);});
  });
- return rows;
+ return pdfSplitNumericCells(rows);
 }
 function pdfItemsToTableRows(items){return pdfPagesToTableRows([items]);}
 // Excel file khud banao (valid .xlsx / OOXML), kisi bahar ki library par depend na karo.
