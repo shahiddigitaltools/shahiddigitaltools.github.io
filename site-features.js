@@ -11,7 +11,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp
 
 /* ---------- styles ---------- */
 var css=document.createElement('style');css.textContent=
-'.sdt-toolsbar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:14px auto;max-width:900px;padding:0 12px}'
+'.sdt-toolsbar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px auto 10px;max-width:900px;padding:0 12px}'
 +'.sdt-tbtn{background:#0b1f3a;color:#fff;border:0;border-radius:999px;padding:9px 16px;font-weight:700;cursor:pointer;font-size:14px}'
 +'.sdt-tbtn:hover{background:#ff7a00}'
 +'.sdt-extra{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}'
@@ -20,7 +20,7 @@ var css=document.createElement('style');css.textContent=
 +'.sdt-ebtn.on{background:#16a34a;border-color:#16a34a;color:#fff}'
 +'.sdt-badge{display:inline-block;background:#e8eef7;color:#0b1f3a;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;margin:6px 3px 0}'
 +'.sdt-badge.ur{background:#dcfce7;color:#166534}.sdt-badge.file{background:#ffedd5;color:#9a3412}'
-+'.sdt-day{max-width:1100px;margin:18px auto;padding:0 14px}'
++'.sdt-day{max-width:1100px;margin:10px auto;padding:0 14px}'
 +'.sdt-day h2{color:#0b1f3a;margin:18px 0 10px}'
 +'.sdt-daycard{display:flex;gap:16px;align-items:center;background:linear-gradient(135deg,#0b1f3a,#14335e);color:#fff;border-radius:18px;padding:18px}'
 +'.sdt-daycard img{width:76px;height:76px;border-radius:16px;background:#fff}'
@@ -316,4 +316,4 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 
 /* Professional 5 loader */
-(function(){if(window.__sdtPro5||window.__sdtPro5Loading)return;window.__sdtPro5Loading=1;var s=document.createElement("script");s.src="pro5.js?v=20270102pro5";s.defer=true;document.head.appendChild(s);})();
+(function(){if(window.__sdtPro5||window.__sdtPro5Loading)return;window.__sdtPro5Loading=1;var s=document.createElement("script");s.src="pro5.js?v=20270102searchfix1";s.defer=true;document.head.appendChild(s);})();

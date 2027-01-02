@@ -189,3 +189,11 @@ header .logo{display:block;line-height:0;flex:none}
 header .logo .logoimg{display:block;width:380px;max-width:82vw;height:auto;border-radius:0;box-shadow:none}
 @media(max-width:860px){header .logo .logoimg{width:360px;max-width:82vw}}
 @media(max-width:640px){header .logo .logoimg{width:82vw;max-width:300px}}
+
+/* Search + Recently khali jaga fix 2 Jan 2027 */
+.searchbox{align-items:stretch}
+.searchbox .sicon{display:flex;align-items:center;flex:none}
+.searchbox>div{flex:1 1 auto;min-width:0;display:flex}
+.searchbox input{flex:1 1 auto;width:auto;min-width:0}
+.searchbox button{flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center}
+@media(max-width:640px){.searchbox{padding-left:10px}.searchbox input{padding:14px 8px;font-size:15px}.searchbox button{padding:14px 14px;font-size:15px}}

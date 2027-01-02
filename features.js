@@ -21,6 +21,13 @@ var css='.card{position:relative}'
 +'.sdt-mini img{width:48px;height:48px;object-fit:contain}.sdt-mini h3{font-size:15px;margin:8px 0 10px;color:#0b1f3a;min-height:36px}'
 +'.sdt-mini a.btn{display:inline-block;background:#0b1f3a;color:#fff;padding:8px 14px;border-radius:8px;font-weight:700;text-decoration:none;font-size:14px}'
 +'.sdt-mini a.btn:hover{background:#f97316}'
++'.sdt-row[data-count="1"]{grid-template-columns:1fr}'
++'.sdt-row[data-count="1"] .sdt-mini{display:flex;align-items:center;gap:14px;text-align:left;padding:14px 52px 14px 16px}'
++'.sdt-row[data-count="1"] .sdt-mini img{flex:none}'
++'.sdt-row[data-count="1"] .sdt-mini h3{flex:1;min-height:0;margin:0;font-size:17px}'
++'.sdt-row[data-count="1"] .sdt-mini a.btn{flex:none}'
++'.sdt-row[data-count="2"]{grid-template-columns:repeat(2,1fr)}'
++'@media(max-width:420px){.sdt-row[data-count="1"] .sdt-mini{gap:10px;padding:12px 46px 12px 12px}.sdt-row[data-count="1"] .sdt-mini h3{font-size:15px}.sdt-row[data-count="1"] .sdt-mini a.btn{padding:8px 10px}}'
 +'.sdt-bar{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 4px;align-items:center}'
 +'.sdt-bar button,.sdt-bar a{border:0;border-radius:999px;padding:10px 18px;font-weight:800;font-size:15px;cursor:pointer;text-decoration:none;display:inline-block}'
 +'.sdt-favbtn{background:#fff;border:2px solid #f97316!important;color:#f97316}.sdt-favbtn.on{background:#f97316;color:#fff}'
@@ -46,7 +53,7 @@ function miniCard(h){var c=byHref[h];if(!c)return'';
  +'<img src="'+esc(c[3])+'" alt="" width="512" height="512" loading="lazy"><h3>'+esc(c[1])+'</h3>'
  +'<a class="btn" href="'+esc(h)+'">Use Free Tool</a></div>';}
 function sectionHTML(id,title,list){if(!list.length)return'';
- return '<section class="sdt-sec" id="'+id+'"><h2>'+title+'</h2><div class="sdt-row">'+list.map(miniCard).join('')+'</div></section>';}
+ return '<section class="sdt-sec" id="'+id+'"><h2>'+title+'</h2><div class="sdt-row" data-count="'+list.length+'">'+list.map(miniCard).join('')+'</div></section>';}
 function renderHomeSections(){if(!isHome)return;
  var host=document.getElementById('sdtHomeSections');if(!host)return;
  var favList=favs.filter(function(h){return byHref[h]}).slice(0,12);
@@ -107,7 +114,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 
 /* 20 web features loader */
-(function(){if(window.__sdtSite||window.__sdtSiteLoading)return;window.__sdtSiteLoading=1;var s=document.createElement('script');s.src='site-features.js?v=20270102slide1';s.defer=true;document.head.appendChild(s);})();
+(function(){if(window.__sdtSite||window.__sdtSiteLoading)return;window.__sdtSiteLoading=1;var s=document.createElement('script');s.src='site-features.js?v=20270102searchfix1';s.defer=true;document.head.appendChild(s);})();
 
 /* 24 web ideas loader */
 (function(){if(window.__sdt24||window.__sdt24Loading)return;window.__sdt24Loading=1;var s=document.createElement('script');s.src='ideas24.js?v=20270102ideas24';s.defer=true;document.head.appendChild(s);})();

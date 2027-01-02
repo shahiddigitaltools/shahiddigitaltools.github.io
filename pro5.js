@@ -56,7 +56,7 @@ function suggestions(q){
 function searchBox(input){
  if(!input||input.__sdtSug)return;input.__sdtSug=1;
  input.setAttribute('autocomplete','off');
- var wrap=document.createElement('div');wrap.style.cssText='position:relative';
+ var wrap=document.createElement('div');wrap.style.cssText='position:relative;flex:1 1 auto;min-width:0;display:flex';
  input.parentNode.insertBefore(wrap,input);wrap.appendChild(input);
  var box=document.createElement('div');
  box.style.cssText='display:none;position:absolute;left:0;right:0;top:calc(100% + 6px);background:#fff;border:1px solid #d7e0ee;border-radius:14px;box-shadow:0 14px 34px rgba(11,31,58,.18);z-index:999;overflow:hidden;text-align:left';
