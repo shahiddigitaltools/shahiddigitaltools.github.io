@@ -34,3 +34,6 @@ if(!fn){outBox.textContent='This tool could not load. Please refresh the page.';
 try{fn(H);}catch(e){outBox.textContent='This tool could not load. Please refresh the page.';}
 app.appendChild(outBox);
 })();
+
+/* SDT features loader */
+(function(){if(window.__sdtFeatures||window.__sdtLoading)return;window.__sdtLoading=1;var s=document.createElement('script');s.src='features.js?v=20270102feat1';s.defer=true;document.head.appendChild(s);})();
