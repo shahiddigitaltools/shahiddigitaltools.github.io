@@ -238,7 +238,7 @@ const $=id=>document.getElementById(id);
 const fileEl=$("vsFile"),video=$("vsVideo"),canvas=$("vsCanvas"),ctx=canvas.getContext("2d",{alpha:false,desynchronized:true});
 const blurC=document.createElement("canvas");blurC.width=90;blurC.height=160;
 const blurX=blurC.getContext("2d",{alpha:false});
-let fileName="video",plan=[],mode="split",busy=false,cancel=false,srcUrl=null,curFile=null,audioCache=null,aacCache=undefined,refreshHzCache=0,activeResume=null,procGuard=false,procAudioCtx=null,procAudioDest=null;
+let fileName="video",plan=[],mode="split",busy=false,cancel=false,srcUrl=null,curFile=null,audioCache=null,aacCache=undefined,refreshHzCache=0,activeResume=null,procGuard=false,procAudioCtx=null,procAudioDest=null,noAudioTrack=false,mutedFallback=false;
 /* Processing alag video se hoti hai: upar wali preview pause karne se
    clip nahi rukti. Yeh choti video corner mein nazar ati hai. */
 const procVideo=document.createElement("video");
@@ -264,6 +264,62 @@ async function ensureProcVideo(){
     });}
   return procVideo;
 }
+/* Play kabhi fail na ho: pehle awaaz ke sath (volume 0), phone rokay
+   to muted play karke phir unmute. Android par lambi tayyari ke baad
+   unmuted play() NotAllowedError deta tha aur clip banti hi nahi thi;
+   muted play hamesha allowed hai. Voice WebAudio se record hoti hai,
+   is liye muted fallback par bhi aam tor par voice aa jati hai. */
+async function playProc(rate,keepMuted){
+  procVideo.playbackRate=rate||1;
+  let lastErr=null;
+  for(let attempt=0;attempt<4&&!cancel;attempt++){
+    if(procVideo.readyState<3){
+      await new Promise(res=>{let done=false;
+        const fin=()=>{if(!done){done=true;res();}};
+        procVideo.addEventListener("canplay",fin,{once:true});
+        setTimeout(fin,2500);});
+    }
+    if(!keepMuted){
+      try{procVideo.muted=false;procVideo.volume=0;
+        await procVideo.play();mutedFallback=false;return true;
+      }catch(e){lastErr=e;}
+    }
+    try{procVideo.muted=true;
+      await procVideo.play();
+      if(keepMuted)return true;
+      /* Chal parne ke baad unmute aam tor par allowed hota hai. */
+      try{procVideo.muted=false;procVideo.volume=0;
+        await new Promise(r=>setTimeout(r,120));
+        if(procVideo.paused)throw new Error("unmute paused");
+        mutedFallback=false;
+      }catch(e){
+        procVideo.muted=true;
+        await procVideo.play().catch(()=>{});
+        mutedFallback=true;
+      }
+      return true;
+    }catch(e){lastErr=e;}
+    await new Promise(r=>setTimeout(r,450));
+  }
+  throw lastErr||new Error("play failed");
+}
+/* Make dabate hi (user ke click ke andar) processing video aur
+   AudioContext unlock kar do, taake baad ki lambi tayyari ke baad
+   phone play na rokay. */
+function primeProc(){
+  try{
+    if(!procVideo.parentNode)document.body.appendChild(procVideo);
+    if(srcUrl&&procVideo.dataset.src!==srcUrl){
+      procVideo.dataset.src=srcUrl;procVideo.src=srcUrl;}
+    procVideo.muted=true;
+    const pr=procVideo.play();if(pr)pr.catch(()=>{});
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(AC&&!procAudioCtx){procAudioCtx=new AC();
+      procAudioDest=procAudioCtx.createMediaStreamDestination();
+      procAudioCtx.createMediaElementSource(procVideo).connect(procAudioDest);}
+    if(procAudioCtx&&procAudioCtx.resume)procAudioCtx.resume().catch(()=>{});
+  }catch(e){}
+}
 let focusX=0.5,focusY=0.42,detector=null,detectBusy=false,lastDetect=0,lastBlur=0,wakeLock=null,warned4k=false,curProfile=null,lastDrawnTime=-1;
 const isPhone=/Android|iPhone|iPad/i.test(navigator.userAgent)||Math.min(screen.width,screen.height)<820;
 const lowMem=(navigator.deviceMemory&&navigator.deviceMemory<=4)||isPhone;
@@ -283,7 +339,7 @@ function loadFile(f){
   if(busy)return;
   if(!f.type.startsWith("video")&&!/\.(mkv|mov|mp4|webm)$/i.test(f.name)){
     status("⚠️ Yeh video file nahi lagti. MP4 / MOV / WebM video choose karein.");return;}
-  freeResults();curFile=f;audioCache=null;aacCache=undefined;procGuard=false;procVideo.removeAttribute("src");delete procVideo.dataset.src;
+  freeResults();curFile=f;audioCache=null;aacCache=undefined;noAudioTrack=false;mutedFallback=false;procGuard=false;procVideo.removeAttribute("src");delete procVideo.dataset.src;
   (async()=>{try{
     if(!navigator.storage||!navigator.storage.getDirectory)return;
     const dir=await navigator.storage.getDirectory();
@@ -430,11 +486,18 @@ function drawFrame(src,geom,now){
   }
   ctx.drawImage(src,dx,dy,dw,dh);
 }
-function pickMime(){
-  const list=["video/mp4;codecs=avc1.640028,mp4a.40.2","video/mp4;codecs=avc1,mp4a","video/mp4",
-              "video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
-  for(const m of list)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;
-  return "";
+function pickMimes(W,H){
+  /* 4K ke liye High Profile level 5.1/5.2 chahiye; purana level 4.0
+     (avc1.640028) 4K par recorder start hi fail kar deta tha aur
+     error ghalat "video play nahi ho saki" ata tha. */
+  const big=(W||0)*(H||0)>2200000;
+  const list=big?
+    ["video/mp4;codecs=avc1.640034,mp4a.40.2","video/mp4;codecs=avc1.640033,mp4a.40.2",
+     "video/mp4;codecs=avc1.64002a,mp4a.40.2","video/mp4","video/mp4;codecs=avc1,mp4a",
+     "video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]:
+    ["video/mp4;codecs=avc1.640028,mp4a.40.2","video/mp4;codecs=avc1,mp4a","video/mp4",
+     "video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
+  return list.filter(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
 }
 function seekTo(t,el){el=el||video;return new Promise(res=>{
   if(Math.abs(el.currentTime-t)<0.05&&el.readyState>=2)return res();
@@ -523,14 +586,23 @@ async function makeOneRealtime(clip){
     const vs=procVideo.captureStream?procVideo.captureStream():(procVideo.mozCaptureStream?procVideo.mozCaptureStream():null);
     if(vs)vs.getAudioTracks().forEach(t=>{stream.addTrack(t);audio=true;});
   }catch(e){}
-  const mime=pickMime();
-  if(!mime){stream.getTracks().forEach(t=>t.stop());throw new Error("Is browser mein video recording support nahi hai. Chrome use karein.");}
+  const mimes=pickMimes(W,H);
+  if(!mimes.length){stream.getTracks().forEach(t=>t.stop());throw new Error("Is browser mein video recording support nahi hai. Chrome use karein.");}
   const vbps=curProfile.bitrate;
-  const ext=mime.includes("mp4")?"mp4":"webm";
-  let rec;
-  try{rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:vbps,audioBitsPerSecond:96000});}
-  catch(e){stream.getTracks().forEach(t=>t.stop());canvas.width=2;canvas.height=2;
-    throw new Error("Is phone/browser ne "+W+" × "+H+" recording qabool nahi ki. Dusri apps band karke dobara try karein; phir bhi na ho to size kam karke test karein.");}
+  let mime=mimes[0],ext=mime.includes("mp4")?"mp4":"webm",rec=null,recStartErr=null;
+  /* Recorder har format par try karo: ek format 4K par start fail
+     kare to dusra chal jaye, clip rukay nahi. */
+  for(const m of mimes){
+    try{const r=new MediaRecorder(stream,{mimeType:m,videoBitsPerSecond:vbps,audioBitsPerSecond:96000});
+      r.start(500);
+      if(r.state!=="recording")throw new Error("recorder state "+r.state);
+      if(r.pause)r.pause();
+      rec=r;mime=m;ext=m.includes("mp4")?"mp4":"webm";break;
+    }catch(e){recStartErr=e;}
+  }
+  if(!rec){stream.getTracks().forEach(t=>t.stop());canvas.width=2;canvas.height=2;
+    throw new Error("Is phone/browser ne "+W+" × "+H+" recording qabool nahi ki ("+
+      ((recStartErr&&recStartErr.name)||"error")+"). Dusri apps band karke dobara try karein; phir bhi na ho to size kam karke test karein.");}
   const estBytes=SplitterCore.estimateMB(vbps,clip.end-clip.start)*1048576*1.15;
   const sink=await openSink("vs-"+Date.now()+"-"+clip.n+"."+ext,estBytes);
   const chunks=[];let recErr=null,sinkErr=null,writeChain=Promise.resolve(),gotData=false;
@@ -544,10 +616,12 @@ async function makeOneRealtime(clip){
   rec.onerror=e=>{recErr=(e&&e.error&&e.error.message)||"recording error";};
   const done=new Promise(res=>rec.onstop=res);
   procGuard=true;
-  try{rec.start(500);await procVideo.play();}
+  try{if(rec.state==="paused"&&rec.resume)rec.resume();
+    await playProc(1,false);}
   catch(e){try{rec.stop();}catch(_){}stream.getTracks().forEach(t=>t.stop());
     procGuard=false;procVideo.style.display="none";await dropSink(sink);canvas.width=2;canvas.height=2;
-    throw new Error("Video play nahi ho saki. Page par ek dafa video ko play karke phir Make dabayein.");}
+    throw new Error("Video play nahi ho saki ("+((e&&e.name)||"error")+
+      "). Page refresh karke video dobara choose karein aur Make dabayein.");}
   let lastDraw=0,lastStatus=0,hiddenPaused=false;
   /* Tab peeche jaye to video aur recorder dono sath roko, wapas aane
      par dono sath chalao — beech mein frozen hissa record nahi hota
@@ -574,7 +648,8 @@ async function makeOneRealtime(clip){
       /* User preview pause kar de to bhi recording khud dobara chal
          parti hai — clip rukti nahi. */
       if(procVideo.paused&&!hiddenPaused&&!cancel&&!procVideo.ended&&procVideo.currentTime<clip.end-0.03)
-        procVideo.play().catch(()=>{});
+        procVideo.play().catch(()=>{procVideo.muted=true;mutedFallback=true;
+          procVideo.play().catch(()=>{});});
       if(now-lastDraw>=1000/curProfile.fps&&procVideo.currentTime!==lastDrawnTime){
         drawFrame(procVideo,geom,now);lastDraw=now;lastDrawnTime=procVideo.currentTime;}
       const el=procVideo.currentTime-clip.start,total=clip.end-clip.start;
@@ -632,6 +707,14 @@ async function prepareAac(){
     }
     if(!moov||moov.size>64*1048576)return null;
     const buf=await curFile.slice(moov.off,moov.off+moov.size).arrayBuffer();
+    /* Voice track hai hi nahi to fast mode bina voice ke bhi chale;
+       pehle aisi video fast se gir kar normal mein atak jati thi. */
+    try{const u8=new Uint8Array(buf);let hasSoun=false;
+      for(let i=0;i+16<u8.length;i++){
+        if(u8[i]===104&&u8[i+1]===100&&u8[i+2]===108&&u8[i+3]===114&&
+           u8[i+12]===115&&u8[i+13]===111&&u8[i+14]===117&&u8[i+15]===110){hasSoun=true;break;}}
+      noAudioTrack=!hasSoun;
+    }catch(e){}
     aacCache=SplitterCore.parseAacMoov(buf);
     return aacCache;
   }catch(e){return null;}
@@ -639,6 +722,7 @@ async function prepareAac(){
 async function prepareAudio(){
   const aac=await prepareAac();
   if(aac)return aac;
+  if(noAudioTrack)return{kind:"none",channels:0,sampleRate:48000};
   /* Voice ek dafa decode karke cache: fast mode mein video tez chalta
      hai lekin voice in samples se normal speed par exact timestamp ke
      sath mux hoti hai — chipmunk voice nahi, sync sahi. */
@@ -672,20 +756,29 @@ async function prepareAudio(){
    Jahan yeh na chale wahan null/error par normal mode chal jata hai. */
 async function makeOneFast(clip){
   if(typeof VideoEncoder==="undefined"||typeof VideoFrame==="undefined")return null;
-  const audio=await prepareAudio();
-  if(!audio||cancel)return null;
+  let audio=await prepareAudio();
+  if(cancel)return null;
+  if(audio&&audio.kind==="none")audio=null;
+  /* audio null = voice tayyar nahi ho saki lekin voice track hai:
+     normal mode voice ke sath banayega. Bina voice wali video par
+     audio "none" se null hota hai aur fast video-only chalta hai;
+     farq noAudioTrack se pata chalta hai. */
+  if(!audio&&!noAudioTrack)return null;
   await loadMuxer();
   const [W,H]=outSize();canvas.width=W;canvas.height=H;
   curProfile=SplitterCore.profile(W,H,isPhone);
   const fps=curProfile.fps,geom=makeGeom(W,H);
   lastBlur=0;lastDetect=0;
   let vcfg=null;
-  const codecs=["avc1.640034","avc1.64002a","avc1.640028","avc1.42001f"];
-  for(const c of codecs){
-    const cand={codec:c,width:W,height:H,bitrate:curProfile.bitrate,framerate:fps,
-      hardwareAcceleration:"prefer-hardware",avc:{format:"avc"}};
+  const codecs=["avc1.640034","avc1.640033","avc1.64002a","avc1.640028","avc1.42001f"];
+  const bitrates=[curProfile.bitrate,6000000,4000000].filter((v,i,a)=>a.indexOf(v)===i);
+  const hwModes=["prefer-hardware",null,"prefer-software"];
+  outer:
+  for(const hw of hwModes)for(const br of bitrates)for(const c of codecs){
+    const cand={codec:c,width:W,height:H,bitrate:br,framerate:fps,avc:{format:"avc"}};
+    if(hw)cand.hardwareAcceleration=hw;
     try{const sup=await VideoEncoder.isConfigSupported(cand);
-      if(sup&&sup.supported){vcfg=cand;break;}}catch(e){}
+      if(sup&&sup.supported){vcfg=cand;break outer;}}catch(e){}
   }
   if(!vcfg)return null;
   /* Alag processing video: preview pause karne se yeh nahi rukti. */
@@ -697,34 +790,34 @@ async function makeOneFast(clip){
   let muxer,target;
   if(sink){
     target=new Mp4Muxer.FileSystemWritableFileStreamTarget(sink.writable,{chunkSize:4*1048576});
-    muxer=new Mp4Muxer.Muxer({target:target,
+    muxer=new Mp4Muxer.Muxer(Object.assign({target:target,
       video:{codec:"avc",width:W,height:H},
-      audio:{codec:(audio.kind==="aac"||audio.codec!=="opus")?"aac":"opus",numberOfChannels:audio.channels,sampleRate:audio.sampleRate},
-      fastStart:"fragmented",firstTimestampBehavior:"offset"});
+      fastStart:"fragmented",firstTimestampBehavior:"offset"},
+      audio?{audio:{codec:(audio.kind==="aac"||audio.codec!=="opus")?"aac":"opus",numberOfChannels:audio.channels,sampleRate:audio.sampleRate}}:{}));
   }else{
     target=new Mp4Muxer.ArrayBufferTarget();
-    muxer=new Mp4Muxer.Muxer({target:target,
+    muxer=new Mp4Muxer.Muxer(Object.assign({target:target,
       video:{codec:"avc",width:W,height:H},
-      audio:{codec:(audio.kind==="aac"||audio.codec!=="opus")?"aac":"opus",numberOfChannels:audio.channels,sampleRate:audio.sampleRate},
-      fastStart:"in-memory",firstTimestampBehavior:"offset"});
+      fastStart:"in-memory",firstTimestampBehavior:"offset"},
+      audio?{audio:{codec:(audio.kind==="aac"||audio.codec!=="opus")?"aac":"opus",numberOfChannels:audio.channels,sampleRate:audio.sampleRate}}:{}));
   }
   let encErr=null;
   const venc=new VideoEncoder({
     output:(chunk,meta)=>{try{muxer.addVideoChunk(chunk,meta);}catch(e){encErr=encErr||e;}},
     error:e=>{encErr=encErr||e;}});
   venc.configure(vcfg);
-  const isPass=audio.kind==="aac";
-  const aenc=isPass?null:new AudioEncoder({
+  const isPass=!!audio&&audio.kind==="aac";
+  const aenc=(!audio||isPass)?null:new AudioEncoder({
     output:(chunk,meta)=>{try{muxer.addAudioChunk(chunk,meta);}catch(e){encErr=encErr||e;}},
     error:e=>{encErr=encErr||e;}});
   if(aenc)aenc.configure({codec:audio.codec,sampleRate:audio.sampleRate,
     numberOfChannels:audio.channels,bitrate:128000});
   /* Voice cursor: video ke sath sath thora aage tak encode karte raho
      taake file storage mein stream hoti rahe, RAM mein jama na ho. */
-  const sr=audio.sampleRate;
-  const fromS=isPass?0:Math.floor(clip.start*sr),
-        toS=isPass?0:Math.min(audio.buf.length,Math.ceil(clip.end*sr));
-  const chans=[];if(!isPass)for(let c=0;c<audio.channels;c++)chans.push(audio.buf.getChannelData(c));
+  const sr=audio?audio.sampleRate:48000;
+  const fromS=(isPass||!audio)?0:Math.floor(clip.start*sr),
+        toS=(isPass||!audio)?0:Math.min(audio.buf.length,Math.ceil(clip.end*sr));
+  const chans=[];if(audio&&!isPass)for(let c=0;c<audio.channels;c++)chans.push(audio.buf.getChannelData(c));
   let audioPos=fromS;
   /* AAC passthrough: asal voice frames file se hisso mein parh kar
      seedha mux — lambi video par bhi memory halki, sync exact. */
@@ -764,6 +857,7 @@ async function makeOneFast(clip){
        audio.times[passIdx]-clip.start<=passDesired)pumpPass();
   }
   function encodeAudioUntil(mediaSec){
+    if(!audio)return;
     if(isPass){passDesired=Math.max(passDesired,mediaSec);pumpPass();return;}
     const targetS=Math.min(toS,fromS+Math.ceil(mediaSec*sr));
     while(audioPos<targetS&&aenc.encodeQueueSize<=30&&!encErr){
@@ -807,8 +901,7 @@ async function makeOneFast(clip){
   };
   procGuard=true;
   try{
-    procVideo.playbackRate=rate;
-    await procVideo.play();
+    await playProc(rate,true);
   }catch(e){
     try{venc.close();}catch(_){}if(aenc)try{aenc.close();}catch(_){}
     await dropSink(sink);procVideo.style.display="none";activeResume=null;procGuard=false;
@@ -906,7 +999,7 @@ async function makeOneFast(clip){
   }else blob=new Blob([target.buffer],{type:"video/mp4"});
   if(!blob.size){await dropSink(sink);throw new Error("fast empty");}
   const wallSec=Math.max(0.1,(performance.now()-wallStart-pausedMs)/1000);
-  return{blob:blob,ext:"mp4",audio:true,width:W,height:H,
+  return{blob:blob,ext:"mp4",audio:!!audio,width:W,height:H,
     speed:Math.round(total/wallSec*10)/10};
 }
 async function makeOne(clip){
@@ -917,7 +1010,8 @@ async function makeOne(clip){
       if(cancel)return null;
     }catch(e){
       if(cancel)return null;
-      status("⚠️ Fast mode is video/browser par nahi chala — normal mode se bana raha hoon…");
+      status("⚠️ Fast mode is video/browser par nahi chala ("+((e&&e.name)||"error")+
+        ") — normal mode se bana raha hoon, clip real time mein bane gi…");
       await new Promise(r=>setTimeout(r,700));
     }
   }
@@ -925,6 +1019,7 @@ async function makeOne(clip){
 }
 async function makeClips(clips){
   if(busy||!clips.length)return;
+  primeProc();
   const is4k=$("vsSize").value==="2160x3840";
   if(is4k&&isPhone&&!warned4k){
     if(!confirm("4K mein hi bane gi (2160 × 3840). Fast mode on hai, clip real time se tez bane gi.\n\nBehtar hai: pehle ek clip banayein, download karein, phir agli. Dusri apps band rakhein, charger laga lein.\n\n4K clip banana shuru karein?"))return;
@@ -947,7 +1042,7 @@ async function makeClips(clips){
       const name=mode==="whole"?fileName+"-reel-vertical."+r.ext
         :fileName+"-clip-"+String(clip.n).padStart(2,"0")+"."+r.ext;
       const url=URL.createObjectURL(r.blob);
-      if(st)st.innerHTML="✅ tayyar — "+r.width+" × "+r.height+" ("+(r.blob.size/1048576).toFixed(1)+" MB, "+r.ext.toUpperCase()+")"+(r.speed?" ⚡ "+r.speed+"x speed":"");
+      if(st)st.innerHTML="✅ tayyar — "+r.width+" × "+r.height+" ("+(r.blob.size/1048576).toFixed(1)+" MB, "+r.ext.toUpperCase()+")"+(r.speed?" ⚡ "+r.speed+"x speed":"")+(r.audio?"":" (voice track nahi mila — clip silent hai)");
       const div=document.createElement("div");div.className="vs-clip vs-result";
       div.innerHTML='<span class="t">'+(mode==="whole"?"🎬 Whole Reel":"🎬 Clip "+clip.n)+" — "+
         SplitterCore.fmt(clip.start)+"–"+SplitterCore.fmt(clip.end)+"</span>"+
