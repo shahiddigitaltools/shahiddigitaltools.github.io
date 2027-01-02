@@ -13,7 +13,7 @@
 #appSplash{position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 50% 35%,#17365f 0,#0b1f3a 55%,#061426 100%);color:#fff;font-family:Arial,Helvetica,sans-serif;padding:24px;box-sizing:border-box;opacity:1;transition:opacity .45s ease}
 #appSplash.show{display:flex}#appSplash.hide{opacity:0;pointer-events:none}
 #appSplash .splash-in{max-width:560px;width:100%;animation:splashUp .7s ease both}
-#appSplash img{width:min(88vw,190px);height:auto;display:block;margin:0 auto 18px;filter:drop-shadow(0 10px 24px rgba(0,0,0,.35))}
+#appSplash .rule{width:72px;height:5px;background:#ff7a00;border-radius:999px;margin:0 auto 22px}
 #appSplash h1{font-size:clamp(34px,9vw,58px);line-height:1.08;margin:0;font-weight:900;letter-spacing:.2px}
 #appSplash h1 span{color:#ff7a00}
 #appSplash p{margin:12px 0 26px;color:#ffd9b3;font-weight:800;letter-spacing:4px;font-size:clamp(12px,3.4vw,16px)}
@@ -23,7 +23,7 @@
 @keyframes splashBar{from{transform:translateX(-60%)}to{transform:translateX(190%)}}
 @media(prefers-reduced-motion:reduce){#appSplash .splash-in,#appSplash .bar i{animation:none}}
 </style>
-<div id="appSplash" role="status" aria-label="Shahid Digital Tools"><div class="splash-in"><img src="icons/splash-logo-v2.png" alt="Shahid Digital Tools"><h1>Shahid <span>Digital</span> Tools</h1><p>FREE ONLINE TOOLS</p><div class="bar"><i></i></div></div></div>
+<div id="appSplash" role="status" aria-label="Shahid Digital Tools"><div class="splash-in"><div class="rule"></div><h1>Shahid <span>Digital</span> Tools</h1><p>FREE ONLINE TOOLS</p><div class="bar"><i></i></div></div></div>
 <script>
 (function(){var s=document.getElementById('appSplash');if(!s)return;
 var standalone=window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true||document.referrer.indexOf('android-app://')===0||location.protocol==='file:';
