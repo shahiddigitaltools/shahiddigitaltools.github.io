@@ -82,7 +82,7 @@
 <option value="fast" selected>⚡ Fast mode — auto tez (recommended)</option>
 <option value="normal">Normal mode — 1x real time</option></select></div>
 </div>
-<div class="vs-note">⚡ <b>Fast mode on hai:</b> clip ab real time se tez banti hai — video andar tez chala kar har frame exact time par record hota hai aur voice alag se normal speed par lagti hai, is liye voice tez ya chipmunk nahi hoti aur sync sahi rehta hai. Phone par aam tor par <b>2x ke aas paas</b> speed milti hai (3 minute ki clip lagbhag dedh minute mein), tez screen/computer par is se zyada; asal speed phone ki taqat par hai aur status mein live speed aur bacha hua time nazar ata hai. <b>Upar wali preview video pause karne se clip nahi rukti</b> — processing alag choti video se hoti hai jo neeche corner mein nazar ayegi. Tab peeche kar dein to bhi kaam chalne ki koshish hoti hai; kuch phone background mein video rok dete hain, tab wapas aane par clip wahin se khud continue ho jati hai aur kharab nahi hoti. <b>4K default hai</b> — clip 2160 × 3840 mein hi bane gi, phone par bhi, memory halki mode ke sath clip storage mein hisso mein likhi jati hai. Asal video 4K se choti ho to file 4K size ki bane gi lekin safai asal video jitni hi rahe gi. Character auto focus on hai. Jis browser/video par fast mode na chale, tool khud normal mode par chala jata hai aur saaf bata deta hai. Zyada tar browser MP4 dete hain; jis mein MP4 na mile wahan WebM milega.</div>
+<div class="vs-note">⚡ <b>Fast mode on hai:</b> clip ab real time se tez banti hai — video andar tez chala kar har frame exact time par record hota hai aur voice alag se normal speed par lagti hai, is liye voice tez ya chipmunk nahi hoti aur sync sahi rehta hai. Phone par aam tor par <b>2x ke aas paas</b> speed milti hai (3 minute ki clip lagbhag dedh minute mein), tez screen/computer par is se zyada; asal speed phone ki taqat par hai aur status mein live speed aur bacha hua time nazar ata hai. <b>Upar wali preview video chalao ya roko, clip nahi rukti</b> — processing bilkul alag choti video se hoti hai jo neeche corner mein nazar ayegi, aur woh rukay to khud dobara chal parti hai. Lambi video (25 minute wali bhi) fast mode mein hi banti hai. Tab peeche kar dein to bhi kaam chalne ki koshish hoti hai; kuch phone background mein video rok dete hain, tab wapas aane par clip wahin se khud continue ho jati hai aur kharab nahi hoti. <b>4K default hai</b> — clip 2160 × 3840 mein hi bane gi, phone par bhi, memory halki mode ke sath clip storage mein hisso mein likhi jati hai. Asal video 4K se choti ho to file 4K size ki bane gi lekin safai asal video jitni hi rahe gi. Character auto focus on hai. Jis browser/video par fast mode na chale, tool khud normal mode par chala jata hai aur saaf bata deta hai. Zyada tar browser MP4 dete hain; jis mein MP4 na mile wahan WebM milega.</div>
 <div class="vs-row"><button class="vs-btn" id="vsMakeAll" disabled>Make All Clips</button>
 <button class="vs-btn alt" id="vsCancel" disabled>Cancel</button></div>
 <div class="vs-bar" id="vsBar"><i id="vsBarFill"></i></div>
@@ -137,7 +137,100 @@ const SplitterCore={
    if(queue>8||ratio<0.8)return Math.max(1,Math.round(rate*0.75*10)/10);
    if(queue<2&&ratio>0.92)return Math.min(maxRate,Math.round(rate*1.15*10)/10);
    return rate;},
- etaSec:function(remainingMedia,rate){return Math.max(0,remainingMedia)/Math.max(0.1,rate);}
+ etaSec:function(remainingMedia,rate){return Math.max(0,remainingMedia)/Math.max(0.1,rate);},
+ /* MP4/MOV ke andar se AAC voice ke asal frames ki list nikalo
+    (moov box se). Lambi video ki puri voice decode karne se phone
+    ki memory full ho jati thi aur fast mode band ho jata tha; ab
+    voice frames seedha file se parh kar mux hotay hain — decode
+    nahi, memory halki, speed tez, sync exact. */
+ parseAacMoov:function(buf){
+  try{
+   const dv=new DataView(buf),u8=new Uint8Array(buf);
+   const typ=o=>String.fromCharCode(u8[o],u8[o+1],u8[o+2],u8[o+3]);
+   function boxes(a,b){const out=[];let o=a;
+    while(o+8<=b){let size=dv.getUint32(o);const t=typ(o+4);let hdr=8;
+     if(size===1){size=Number(dv.getBigUint64(o+8));hdr=16;}
+     else if(size===0)size=b-o;
+     if(size<hdr||o+size>b+8)break;
+     out.push({type:t,start:o+hdr,end:Math.min(b,o+size)});o+=size;}
+    return out;}
+   const find=(list,t)=>list.find(x=>x.type===t);
+   for(const trak of boxes(0,buf.byteLength).filter(x=>x.type==="trak")){
+    const mdia=find(boxes(trak.start,trak.end),"mdia");if(!mdia)continue;
+    const md=boxes(mdia.start,mdia.end);
+    const hdlr=find(md,"hdlr");if(!hdlr||typ(hdlr.start+8)!=="soun")continue;
+    const mdhd=find(md,"mdhd");if(!mdhd)continue;
+    const ver=u8[mdhd.start];
+    const timescale=dv.getUint32(mdhd.start+(ver===1?20:12));
+    if(!timescale)continue;
+    let timeOffset=0;
+    const edts=find(boxes(trak.start,trak.end),"edts");
+    if(edts){const elst=find(boxes(edts.start,edts.end),"elst");
+     if(elst&&dv.getUint32(elst.start+4)>0){
+      const ev=u8[elst.start];
+      const mt=ev===1?Number(dv.getBigInt64(elst.start+16)):dv.getInt32(elst.start+12);
+      if(mt>0)timeOffset=mt/timescale;}}
+    const minf=find(md,"minf");if(!minf)continue;
+    const stbl=find(boxes(minf.start,minf.end),"stbl");if(!stbl)continue;
+    const st=boxes(stbl.start,stbl.end);
+    const stsd=find(st,"stsd"),stts=find(st,"stts"),stsc=find(st,"stsc"),
+          stsz=find(st,"stsz"),stco=find(st,"stco"),co64=find(st,"co64");
+    if(!stsd||!stts||!stsc||!stsz||(!stco&&!co64))continue;
+    const entry=stsd.start+8;
+    if(typ(entry+4)!=="mp4a")continue;
+    const channels=dv.getUint16(entry+24);
+    const sampleRate=dv.getUint32(entry+32)/65536;
+    if(!channels||channels>2||!sampleRate)continue;
+    let asc=null;
+    for(const child of boxes(entry+36,entry+dv.getUint32(entry))){
+     if(child.type!=="esds")continue;
+     let o=child.start+4;
+     const readDesc=()=>{if(o>=child.end)return null;const tag=u8[o++];let len=0,b;
+       do{b=u8[o++];len=(len<<7)|(b&0x7f);}while(b&0x80&&o<child.end);
+       const r={tag:tag,start:o,end:Math.min(child.end,o+len)};o=r.end;return r;};
+     const walk=(a,b,depth)=>{if(asc||depth>5)return;let save=o;o=a;
+       while(o<b){const d=readDesc();if(!d)break;
+        if(d.tag===0x05&&d.end>d.start)asc=u8.slice(d.start,d.end);
+        else if(d.tag===0x03)walk(d.start+3,d.end,depth+1);
+        else if(d.tag===0x04)walk(d.start+13,d.end,depth+1);}
+       o=save;};
+     walk(o,child.end,0);
+    }
+    const sampleSize=dv.getUint32(stsz.start+4),count=dv.getUint32(stsz.start+8);
+    if(!count||count>2000000)continue;
+    const sizes=new Uint32Array(count);
+    for(let i=0;i<count;i++)sizes[i]=sampleSize||dv.getUint32(stsz.start+12+i*4);
+    const chunkBox=stco||co64,chunkCount=dv.getUint32(chunkBox.start+4);
+    const chunkOff=new Float64Array(chunkCount);
+    for(let i=0;i<chunkCount;i++)
+      chunkOff[i]=co64?Number(dv.getBigUint64(chunkBox.start+8+i*8))
+                       :dv.getUint32(chunkBox.start+8+i*4);
+    const scCount=dv.getUint32(stsc.start+4),sc=[];
+    for(let i=0;i<scCount;i++)sc.push([dv.getUint32(stsc.start+8+i*12),
+                                        dv.getUint32(stsc.start+12+i*12)]);
+    const offsets=new Float64Array(count);
+    let idx=0;
+    for(let c=0;c<chunkCount&&idx<count;c++){
+     let per=sc[0][1];
+     for(const e of sc)if(c+1>=e[0])per=e[1];
+     let off=chunkOff[c];
+     for(let k=0;k<per&&idx<count;k++){offsets[idx]=off;off+=sizes[idx];idx++;}
+    }
+    if(idx<count)continue;
+    const times=new Float64Array(count),durs=new Float64Array(count);
+    let t=0;idx=0;
+    const ttCount=dv.getUint32(stts.start+4);
+    for(let i=0;i<ttCount&&idx<count;i++){
+     const n=dv.getUint32(stts.start+8+i*8),d=dv.getUint32(stts.start+12+i*8);
+     for(let k=0;k<n&&idx<count;k++){
+       times[idx]=t/timescale-timeOffset;durs[idx]=d/timescale;t+=d;idx++;}
+    }
+    if(idx<count)continue;
+    return{kind:"aac",channels:channels,sampleRate:Math.round(sampleRate),
+      asc:asc,times:times,durs:durs,offsets:offsets,sizes:sizes,count:count};
+   }
+  }catch(e){}
+  return null;}
 };
 if(typeof module!=="undefined"&&module.exports)module.exports=SplitterCore;
 if(typeof document!=="undefined"&&document.getElementById("vsFile"))(function(){
@@ -145,13 +238,32 @@ const $=id=>document.getElementById(id);
 const fileEl=$("vsFile"),video=$("vsVideo"),canvas=$("vsCanvas"),ctx=canvas.getContext("2d",{alpha:false,desynchronized:true});
 const blurC=document.createElement("canvas");blurC.width=90;blurC.height=160;
 const blurX=blurC.getContext("2d",{alpha:false});
-let fileName="video",plan=[],mode="split",busy=false,cancel=false,srcUrl=null,curFile=null,audioCache=null,refreshHzCache=0,activeResume=null;
+let fileName="video",plan=[],mode="split",busy=false,cancel=false,srcUrl=null,curFile=null,audioCache=null,aacCache=undefined,refreshHzCache=0,activeResume=null,procGuard=false,procAudioCtx=null,procAudioDest=null;
 /* Processing alag video se hoti hai: upar wali preview pause karne se
    clip nahi rukti. Yeh choti video corner mein nazar ati hai. */
 const procVideo=document.createElement("video");
 procVideo.playsInline=true;procVideo.muted=true;procVideo.preload="auto";
 procVideo.title="Processing video";
 procVideo.style.cssText="position:fixed;right:10px;bottom:10px;width:96px;height:auto;z-index:99999;border-radius:10px;background:#000;box-shadow:0 4px 18px rgba(0,0,0,.35);pointer-events:none;display:none";
+/* Processing video kabhi rukay (user pause, phone background, stall)
+   to khud dobara chal parti hai — clip rukti nahi. Preview alag hai,
+   usay chalana/roknay se processing par koi asar nahi. */
+function procResume(){if(procGuard&&!cancel&&!procVideo.ended)
+  procVideo.play().catch(()=>{});}
+procVideo.addEventListener("pause",()=>setTimeout(procResume,60));
+procVideo.addEventListener("waiting",()=>setTimeout(procResume,300));
+procVideo.addEventListener("stalled",()=>setTimeout(procResume,300));
+async function ensureProcVideo(){
+  if(!procVideo.parentNode)document.body.appendChild(procVideo);
+  procVideo.style.display="block";
+  if(procVideo.dataset.src!==srcUrl){procVideo.dataset.src=srcUrl;procVideo.src=srcUrl;
+    await new Promise((res,rej)=>{
+      const t=setTimeout(()=>rej(new Error("proc load")),20000);
+      procVideo.onloadedmetadata=()=>{clearTimeout(t);res();};
+      procVideo.onerror=()=>{clearTimeout(t);rej(new Error("proc load"));};
+    });}
+  return procVideo;
+}
 let focusX=0.5,focusY=0.42,detector=null,detectBusy=false,lastDetect=0,lastBlur=0,wakeLock=null,warned4k=false,curProfile=null,lastDrawnTime=-1;
 const isPhone=/Android|iPhone|iPad/i.test(navigator.userAgent)||Math.min(screen.width,screen.height)<820;
 const lowMem=(navigator.deviceMemory&&navigator.deviceMemory<=4)||isPhone;
@@ -171,7 +283,7 @@ function loadFile(f){
   if(busy)return;
   if(!f.type.startsWith("video")&&!/\.(mkv|mov|mp4|webm)$/i.test(f.name)){
     status("⚠️ Yeh video file nahi lagti. MP4 / MOV / WebM video choose karein.");return;}
-  freeResults();curFile=f;audioCache=null;
+  freeResults();curFile=f;audioCache=null;aacCache=undefined;procGuard=false;procVideo.removeAttribute("src");delete procVideo.dataset.src;
   (async()=>{try{
     if(!navigator.storage||!navigator.storage.getDirectory)return;
     const dir=await navigator.storage.getDirectory();
@@ -392,12 +504,23 @@ async function makeOneRealtime(clip){
   curProfile=SplitterCore.profile(W,H,isPhone);
   lastBlur=0;lastDetect=0;lastDrawnTime=-1;
   const geom=makeGeom(W,H);
-  video.playbackRate=1;
-  await seekTo(clip.start);drawFrame(video,geom,performance.now());
+  /* Normal mode mein bhi processing ALAG video se hoti hai — upar
+     wali preview chalao ya roko, clip nahi rukti. */
+  await ensureProcVideo();
+  procVideo.muted=false;procVideo.volume=0;procVideo.playbackRate=1;
+  await seekTo(clip.start,procVideo);drawFrame(procVideo,geom,performance.now());
   const stream=canvas.captureStream(curProfile.fps);
   let audio=false;
   try{
-    const vs=video.captureStream?video.captureStream():(video.mozCaptureStream?video.mozCaptureStream():null);
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(AC&&!procAudioCtx){procAudioCtx=new AC();
+      procAudioDest=procAudioCtx.createMediaStreamDestination();
+      procAudioCtx.createMediaElementSource(procVideo).connect(procAudioDest);}
+    if(procAudioCtx){await procAudioCtx.resume();
+      procAudioDest.stream.getAudioTracks().forEach(t=>{stream.addTrack(t);audio=true;});}
+  }catch(e){}
+  if(!audio)try{
+    const vs=procVideo.captureStream?procVideo.captureStream():(procVideo.mozCaptureStream?procVideo.mozCaptureStream():null);
     if(vs)vs.getAudioTracks().forEach(t=>{stream.addTrack(t);audio=true;});
   }catch(e){}
   const mime=pickMime();
@@ -420,10 +543,10 @@ async function makeOneRealtime(clip){
   };
   rec.onerror=e=>{recErr=(e&&e.error&&e.error.message)||"recording error";};
   const done=new Promise(res=>rec.onstop=res);
-  video.muted=false;
-  try{rec.start(500);await video.play();}
+  procGuard=true;
+  try{rec.start(500);await procVideo.play();}
   catch(e){try{rec.stop();}catch(_){}stream.getTracks().forEach(t=>t.stop());
-    await dropSink(sink);canvas.width=2;canvas.height=2;
+    procGuard=false;procVideo.style.display="none";await dropSink(sink);canvas.width=2;canvas.height=2;
     throw new Error("Video play nahi ho saki. Page par ek dafa video ko play karke phir Make dabayein.");}
   let lastDraw=0,lastStatus=0,hiddenPaused=false;
   /* Tab peeche jaye to video aur recorder dono sath roko, wapas aane
@@ -431,8 +554,12 @@ async function makeOneRealtime(clip){
      aur voice/picture sync nahi bigarta. */
   const onVis=()=>{
     try{
-      if(document.hidden&&rec.state==="recording"){hiddenPaused=true;video.pause();if(rec.pause)rec.pause();}
-      else if(!document.hidden&&hiddenPaused){hiddenPaused=false;if(rec.resume)rec.resume();video.play().catch(()=>{});}
+      if(document.hidden&&rec.state==="recording"){
+        /* Pehle chalti rehne do; phone khud rok de tab hi recorder
+           sath roko taake frozen hissa record na ho. */
+        setTimeout(()=>{if(document.hidden&&procVideo.paused&&rec.state==="recording"){
+          hiddenPaused=true;if(rec.pause)rec.pause();}},1200);}
+      else if(!document.hidden&&hiddenPaused){hiddenPaused=false;if(rec.resume)rec.resume();procResume();}
     }catch(e){}
   };
   document.addEventListener("visibilitychange",onVis);
@@ -446,11 +573,11 @@ async function makeOneRealtime(clip){
       if(finished)return;
       /* User preview pause kar de to bhi recording khud dobara chal
          parti hai — clip rukti nahi. */
-      if(video.paused&&!hiddenPaused&&!cancel&&!video.ended&&video.currentTime<clip.end-0.03)
-        video.play().catch(()=>{});
-      if(now-lastDraw>=1000/curProfile.fps&&video.currentTime!==lastDrawnTime){
-        drawFrame(video,geom,now);lastDraw=now;lastDrawnTime=video.currentTime;}
-      const el=video.currentTime-clip.start,total=clip.end-clip.start;
+      if(procVideo.paused&&!hiddenPaused&&!cancel&&!procVideo.ended&&procVideo.currentTime<clip.end-0.03)
+        procVideo.play().catch(()=>{});
+      if(now-lastDraw>=1000/curProfile.fps&&procVideo.currentTime!==lastDrawnTime){
+        drawFrame(procVideo,geom,now);lastDraw=now;lastDrawnTime=procVideo.currentTime;}
+      const el=procVideo.currentTime-clip.start,total=clip.end-clip.start;
       if(now-lastStatus>500){lastStatus=now;
         $("vsBarFill").style.width=Math.min(100,el/total*100)+"%";
         status("🔴 "+(mode==="whole"?"Reel":"Clip "+clip.n)+" "+W+" × "+H+" ban rahi hai: "+
@@ -458,11 +585,11 @@ async function makeOneRealtime(clip){
           " — bacha hua time lagbhag "+SplitterCore.fmt(Math.max(0,total-el))+
           (audio?"":" (⚠️ voice track nahi mila, clip silent hogi)"));
       }
-      if(cancel||recErr||video.ended||video.currentTime>=clip.end-0.03)finish();
+      if(cancel||recErr||procVideo.ended||procVideo.currentTime>=clip.end-0.03)finish();
     }
     loop(performance.now());
   });
-  video.pause();
+  procGuard=false;procVideo.pause();procVideo.style.display="none";
   try{rec.stop();}catch(e){}
   await done;
   stream.getTracks().forEach(t=>t.stop());
@@ -486,7 +613,32 @@ async function makeOneRealtime(clip){
   return{blob:blob,ext:ext,audio:audio,width:W,height:H};
 }
 
+async function prepareAac(){
+  if(aacCache!==undefined)return aacCache;
+  aacCache=null;
+  try{
+    if(!curFile)return null;
+    let off=0,moov=null;
+    while(off+8<=curFile.size){
+      const head=new DataView(await curFile.slice(off,Math.min(curFile.size,off+16)).arrayBuffer());
+      let size=head.getUint32(0);
+      const type=String.fromCharCode(head.getUint8(4),head.getUint8(5),head.getUint8(6),head.getUint8(7));
+      let hdr=8;
+      if(size===1){size=Number(head.getBigUint64(8));hdr=16;}
+      else if(size===0)size=curFile.size-off;
+      if(size<hdr)break;
+      if(type==="moov"){moov={off:off+hdr,size:size-hdr};break;}
+      off+=size;
+    }
+    if(!moov||moov.size>64*1048576)return null;
+    const buf=await curFile.slice(moov.off,moov.off+moov.size).arrayBuffer();
+    aacCache=SplitterCore.parseAacMoov(buf);
+    return aacCache;
+  }catch(e){return null;}
+}
 async function prepareAudio(){
+  const aac=await prepareAac();
+  if(aac)return aac;
   /* Voice ek dafa decode karke cache: fast mode mein video tez chalta
      hai lekin voice in samples se normal speed par exact timestamp ke
      sath mux hoti hai — chipmunk voice nahi, sync sahi. */
@@ -509,7 +661,7 @@ async function prepareAudio(){
       sup=await AudioEncoder.isConfigSupported({codec:codec,sampleRate:sr,numberOfChannels:channels,bitrate:128000});
       if(!sup||!sup.supported)return null;
     }
-    audioCache={buf:buf,channels:channels,sampleRate:sr,codec:codec};
+    audioCache={kind:"decoded",buf:buf,channels:channels,sampleRate:sr,codec:codec};
     return audioCache;
   }catch(e){return null;}
 }
@@ -537,14 +689,7 @@ async function makeOneFast(clip){
   }
   if(!vcfg)return null;
   /* Alag processing video: preview pause karne se yeh nahi rukti. */
-  if(!procVideo.parentNode)document.body.appendChild(procVideo);
-  procVideo.style.display="block";procVideo.muted=true;
-  if(procVideo.dataset.src!==srcUrl){procVideo.dataset.src=srcUrl;procVideo.src=srcUrl;
-    await new Promise((res,rej)=>{
-      const t=setTimeout(()=>rej(new Error("proc load")),20000);
-      procVideo.onloadedmetadata=()=>{clearTimeout(t);res();};
-      procVideo.onerror=()=>{clearTimeout(t);rej(new Error("proc load"));};
-    });}
+  await ensureProcVideo();procVideo.muted=true;
   await seekTo(clip.start,procVideo);
   drawFrame(procVideo,geom,performance.now());
   const estBytes=SplitterCore.estimateMB(curProfile.bitrate,clip.end-clip.start)*1048576*1.15;
@@ -554,13 +699,13 @@ async function makeOneFast(clip){
     target=new Mp4Muxer.FileSystemWritableFileStreamTarget(sink.writable,{chunkSize:4*1048576});
     muxer=new Mp4Muxer.Muxer({target:target,
       video:{codec:"avc",width:W,height:H},
-      audio:{codec:audio.codec==="opus"?"opus":"aac",numberOfChannels:audio.channels,sampleRate:audio.sampleRate},
+      audio:{codec:(audio.kind==="aac"||audio.codec!=="opus")?"aac":"opus",numberOfChannels:audio.channels,sampleRate:audio.sampleRate},
       fastStart:"fragmented",firstTimestampBehavior:"offset"});
   }else{
     target=new Mp4Muxer.ArrayBufferTarget();
     muxer=new Mp4Muxer.Muxer({target:target,
       video:{codec:"avc",width:W,height:H},
-      audio:{codec:audio.codec==="opus"?"opus":"aac",numberOfChannels:audio.channels,sampleRate:audio.sampleRate},
+      audio:{codec:(audio.kind==="aac"||audio.codec!=="opus")?"aac":"opus",numberOfChannels:audio.channels,sampleRate:audio.sampleRate},
       fastStart:"in-memory",firstTimestampBehavior:"offset"});
   }
   let encErr=null;
@@ -568,18 +713,58 @@ async function makeOneFast(clip){
     output:(chunk,meta)=>{try{muxer.addVideoChunk(chunk,meta);}catch(e){encErr=encErr||e;}},
     error:e=>{encErr=encErr||e;}});
   venc.configure(vcfg);
-  const aenc=new AudioEncoder({
+  const isPass=audio.kind==="aac";
+  const aenc=isPass?null:new AudioEncoder({
     output:(chunk,meta)=>{try{muxer.addAudioChunk(chunk,meta);}catch(e){encErr=encErr||e;}},
     error:e=>{encErr=encErr||e;}});
-  aenc.configure({codec:audio.codec,sampleRate:audio.sampleRate,
+  if(aenc)aenc.configure({codec:audio.codec,sampleRate:audio.sampleRate,
     numberOfChannels:audio.channels,bitrate:128000});
   /* Voice cursor: video ke sath sath thora aage tak encode karte raho
      taake file storage mein stream hoti rahe, RAM mein jama na ho. */
-  const sr=audio.sampleRate,fromS=Math.floor(clip.start*sr),
-        toS=Math.min(audio.buf.length,Math.ceil(clip.end*sr));
-  const chans=[];for(let c=0;c<audio.channels;c++)chans.push(audio.buf.getChannelData(c));
+  const sr=audio.sampleRate;
+  const fromS=isPass?0:Math.floor(clip.start*sr),
+        toS=isPass?0:Math.min(audio.buf.length,Math.ceil(clip.end*sr));
+  const chans=[];if(!isPass)for(let c=0;c<audio.channels;c++)chans.push(audio.buf.getChannelData(c));
   let audioPos=fromS;
+  /* AAC passthrough: asal voice frames file se hisso mein parh kar
+     seedha mux — lambi video par bhi memory halki, sync exact. */
+  let passIdx=0,passDesired=0,passPumping=false,passMetaSent=false;
+  if(isPass){while(passIdx<audio.count&&audio.times[passIdx]+audio.durs[passIdx]<=clip.start)passIdx++;}
+  async function pumpPass(){
+    if(passPumping)return;passPumping=true;
+    try{
+      while(!cancel&&!encErr&&passIdx<audio.count){
+        if(audio.times[passIdx]>=clip.end)break;
+        if(audio.times[passIdx]-clip.start>passDesired)break;
+        let endIdx=passIdx;
+        const rangeStart=audio.offsets[passIdx];
+        let rangeEnd=rangeStart+audio.sizes[passIdx];
+        while(endIdx+1<audio.count&&audio.times[endIdx+1]<clip.end&&
+              audio.times[endIdx+1]-clip.start<=passDesired&&
+              audio.offsets[endIdx+1]<=rangeEnd+65536&&
+              audio.offsets[endIdx+1]+audio.sizes[endIdx+1]-rangeStart<=4*1048576){
+          endIdx++;rangeEnd=Math.max(rangeEnd,audio.offsets[endIdx]+audio.sizes[endIdx]);}
+        const buf=new Uint8Array(await curFile.slice(rangeStart,rangeEnd).arrayBuffer());
+        for(let i=passIdx;i<=endIdx;i++){
+          const data=buf.subarray(audio.offsets[i]-rangeStart,
+                                  audio.offsets[i]-rangeStart+audio.sizes[i]);
+          const meta=(!passMetaSent&&audio.asc)?{decoderConfig:{codec:"mp4a.40.2",
+            sampleRate:audio.sampleRate,numberOfChannels:audio.channels,
+            description:audio.asc}}:undefined;
+          passMetaSent=true;
+          muxer.addAudioChunkRaw(data,"key",
+            Math.max(0,Math.round((audio.times[i]-clip.start)*1000000)),
+            Math.round(audio.durs[i]*1000000),meta);
+        }
+        passIdx=endIdx+1;
+      }
+    }catch(e){encErr=encErr||e;}
+    passPumping=false;
+    if(!cancel&&!encErr&&passIdx<audio.count&&audio.times[passIdx]<clip.end&&
+       audio.times[passIdx]-clip.start<=passDesired)pumpPass();
+  }
   function encodeAudioUntil(mediaSec){
+    if(isPass){passDesired=Math.max(passDesired,mediaSec);pumpPass();return;}
     const targetS=Math.min(toS,fromS+Math.ceil(mediaSec*sr));
     while(audioPos<targetS&&aenc.encodeQueueSize<=30&&!encErr){
       const n=Math.min(4096,targetS-audioPos);
@@ -592,7 +777,7 @@ async function makeOneFast(clip){
     }
   }
   if(cancel){procVideo.style.display="none";await dropSink(sink);
-    try{venc.close();}catch(e){}try{aenc.close();}catch(e){}return null;}
+    try{venc.close();}catch(e){}if(aenc)try{aenc.close();}catch(e){}return null;}
   const refresh=await measureRefresh();
   const maxRate=SplitterCore.maxRate(refresh,fps,isPhone);
   let rate=Math.min(maxRate,isPhone?2:3);
@@ -620,12 +805,13 @@ async function makeOneFast(clip){
       if(pauseStart)pausedMs+=performance.now()-pauseStart;pauseStart=0;}
     if(procVideo.paused&&!cancel)procVideo.play().catch(()=>{});
   };
+  procGuard=true;
   try{
     procVideo.playbackRate=rate;
     await procVideo.play();
   }catch(e){
-    try{venc.close();}catch(_){}try{aenc.close();}catch(_){}
-    await dropSink(sink);procVideo.style.display="none";activeResume=null;
+    try{venc.close();}catch(_){}if(aenc)try{aenc.close();}catch(_){}
+    await dropSink(sink);procVideo.style.display="none";activeResume=null;procGuard=false;
     throw new Error("fast play");
   }
   await new Promise(res=>{
@@ -647,7 +833,7 @@ async function makeOneFast(clip){
           if(!pipTried&&procVideo.requestPictureInPicture){pipTried=true;
             procVideo.requestPictureInPicture().catch(()=>{});}
         }
-        if(!document.hidden)procVideo.play().catch(()=>{});
+        procVideo.play().catch(()=>{});
         lastAdvance=now-1500;
       }
       if(mt>=clip.start&&mt<clip.end)captureFrame(mt,false);
@@ -691,25 +877,26 @@ async function makeOneFast(clip){
     }
     loop(performance.now());
   });
-  activeResume=null;
+  activeResume=null;procGuard=false;
   try{procVideo.pause();procVideo.playbackRate=1;}catch(e){}
   if(document.pictureInPictureElement===procVideo&&document.exitPictureInPicture)
     document.exitPictureInPicture().catch(()=>{});
   procVideo.style.display="none";canvas.width=2;canvas.height=2;
   if(cancel||encErr||!captured){
-    try{venc.close();}catch(e){}try{aenc.close();}catch(e){}
+    try{venc.close();}catch(e){}if(aenc)try{aenc.close();}catch(e){}
     await dropSink(sink);
     if(cancel)return null;
     throw encErr||new Error("fast empty");
   }
   encodeAudioUntil(total+1);
-  while(audioPos<toS&&!encErr){
+  if(isPass){while(passPumping)await new Promise(r=>setTimeout(r,20));}
+  else while(audioPos<toS&&!encErr){
     encodeAudioUntil(total+1);
     if(aenc.encodeQueueSize>30)await new Promise(r=>setTimeout(r,20));
     else break;
   }
   await venc.flush();venc.close();
-  await aenc.flush();aenc.close();
+  if(aenc){await aenc.flush();aenc.close();}
   if(encErr){await dropSink(sink);throw encErr;}
   muxer.finalize();
   let blob;
@@ -745,6 +932,9 @@ async function makeClips(clips){
   }
   if(clips.length>1&&(is4k||lowMem)&&!confirm(clips.length+" clips ek ke baad ek banengi. Har clip ke baad download kar lena behtar hai taake phone ki jagah/memory free rahe. Phir bhi sab banayein?"))return;
   busy=true;cancel=false;
+  /* Preview band: processing alag video se hai, preview chalana ya
+     rokna clip ko nahi rokta aur phone ki taqat bhi bachta hai. */
+  try{video.pause();video.controls=false;}catch(e){}
   $("vsMakeAll").disabled=true;$("vsCancel").disabled=false;$("vsBar").style.display="block";
   document.querySelectorAll("[data-make]").forEach(b=>b.disabled=true);
   try{if(navigator.wakeLock)wakeLock=await navigator.wakeLock.request("screen");}catch(e){}
@@ -773,7 +963,9 @@ async function makeClips(clips){
     if(!cancel&&clips.length>1)await new Promise(r=>setTimeout(r,800));
   }
   try{if(wakeLock){await wakeLock.release();wakeLock=null;}}catch(e){}
-  busy=false;$("vsCancel").disabled=true;$("vsBar").style.display="none";
+  busy=false;procGuard=false;procVideo.style.display="none";
+  try{video.controls=true;}catch(e){}
+  $("vsCancel").disabled=true;$("vsBar").style.display="none";
   if(!cancel&&$("vsStatus").textContent.indexOf("⚠️")!==0)
     status("✅ Ho gaya! Neeche har clip ka Download button hai. Download karke agli clip banayein, memory free rahegi.");
   if(cancel)status("⏹️ Cancel ho gaya. Jo clips ban gayi hain woh neeche download ke liye hain.");
@@ -781,9 +973,11 @@ async function makeClips(clips){
 }
 $("vsMakeAll").onclick=()=>makeClips(plan.slice());
 $("vsCancel").onclick=()=>{cancel=true;};
+video.addEventListener("play",()=>{if(busy)video.pause();});
 document.addEventListener("visibilitychange",()=>{
   if(!busy)return;
-  if(document.hidden)status("⏸️ Tab peeche hai — kaam chalne ki koshish ho rahi hai. Kuch phone background mein video rok dete hain; wapas aane par clip wahin se khud continue ho jayegi.");
+  if(document.hidden){procResume();
+    status("⏸️ Tab peeche hai — kaam chalne ki koshish ho rahi hai. Kuch phone background mein video rok dete hain; wapas aane par clip wahin se khud continue ho jayegi.");}
   else{
     if(activeResume)activeResume();
     try{if(navigator.wakeLock&&!wakeLock)
