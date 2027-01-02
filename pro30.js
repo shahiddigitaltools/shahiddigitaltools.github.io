@@ -187,27 +187,11 @@ function listing(){
   if(extra.length){var s=document.createElement('span');s.className='pro30-syn';s.setAttribute('aria-hidden','true');
    s.textContent=' '+extra.join(' ');c.appendChild(s);}
  });
- /* 25 Seasonal + 26 Pakistan strips (homepage) */
- if(isHome){
-  var strip=document.createElement('div');strip.className='pro30-strip';
-  strip.innerHTML='<b>🌙 Seasonal:</b>'
-   +'<a href="prayer-times.html">Ramadan / Namaz</a><a href="zakat-calculator.html">Zakat</a>'
-   +'<a href="study-planner.html">Exam Season</a><a href="quiz-maker.html">Quiz</a>'
-   +'<a href="flashcard-maker.html">School</a><a href="worksheet-generator.html">Worksheet</a>'
-   +'<a href="seasonal-tools.html">Sab Seasonal →</a>';
-  var strip2=document.createElement('div');strip2.className='pro30-strip';
-  strip2.innerHTML='<b>🇵🇰 Pakistan Tools:</b>'
-   +'<a href="electricity-bill-calculator.html">Bijli Bill</a>'
-   +'<a href="income-tax-calculator-pakistan.html">Income Tax PK</a>'
-   +'<a href="amount-in-words-pakistan.html">Rakam Alfaz Mein</a>'
-   +'<a href="cash-counter.html">Note Ginna</a>'
-   +'<a href="passport-photo-maker.html">CNIC / Passport Photo</a>'
-   +'<a href="urdu-keyboard.html">Urdu Keyboard</a>'
-   +'<a href="pakistan-tools.html">Sab Pakistan →</a>';
-  grid.parentNode.insertBefore(strip2,grid);grid.parentNode.insertBefore(strip,strip2);
- }
- /* 3 Filter + 4 Sort + 5 Grid/List + 6 Compact + 21 Motion */
- var bar=document.createElement('div');bar.className='pro30-bar';bar.setAttribute('aria-label','Tools filter and view options');
+ /* 3 Filter + 4 Sort + 5 Grid/List + 6 Compact + 21 Motion
+    Homepage par yeh bar nahi hai (user ne khatam karwaya); category/pack pages par hai. */
+ var bar=null;
+ if(!isHome){
+ bar=document.createElement('div');bar.className='pro30-bar';bar.setAttribute('aria-label','Tools filter and view options');
  bar.innerHTML='<label>Filter <select id="pro30Filter" aria-label="Filter tools">'
   +'<option value="all">Sab Tools</option><option value="online">🌐 Online (internet chahiye)</option>'
   +'<option value="offline">📴 Offline chalte hain</option><option value="new">🆕 New Tools</option>'
@@ -221,6 +205,9 @@ function listing(){
  bar.appendChild(motionBtn());
  grid.parentNode.insertBefore(bar,grid);
  adSlot(bar);
+ }else{
+  document.body.classList.remove('pro30-list','pro30-compact');
+ }
  var loadBtn=document.createElement('button');loadBtn.type='button';loadBtn.className='pro30-loadmore';
  grid.insertAdjacentElement('afterend',loadBtn);
  var CAP=72,capOn=isHome,shownCap=CAP;
@@ -237,7 +224,7 @@ function listing(){
   return true;
  }
  function apply(){
-  var f=document.getElementById('pro30Filter').value;
+  var fEl=document.getElementById('pro30Filter');var f=fEl?fEl.value:'all';
   var q=((document.getElementById('toolSearch')||{}).value||'').toLowerCase();
   var catBtn=document.querySelector('.cats button.active');
   var cat=catBtn?catBtn.dataset.cat:'all';
@@ -259,6 +246,7 @@ function listing(){
   }else loadBtn.style.display='none';
  }
  loadBtn.onclick=function(){shownCap+=CAP;apply();};
+ if(!isHome){
  document.getElementById('pro30Filter').addEventListener('change',apply);
  document.getElementById('pro30Sort').addEventListener('change',function(){
   var v=this.value;var arr=[].slice.call(grid.querySelectorAll('.card'));
@@ -284,6 +272,7 @@ function listing(){
  });
  var savedView=load('sdt30_view','grid');
  var vb=bar.querySelector('[data-view="'+savedView+'"]');if(vb&&savedView!=='grid')vb.click();
+ }
  var search=document.getElementById('toolSearch');
  if(search)search.addEventListener('input',function(){setTimeout(apply,0)});
  document.querySelectorAll('.cats button').forEach(function(b){

@@ -120,4 +120,4 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 (function(){if(window.__sdt24||window.__sdt24Loading)return;window.__sdt24Loading=1;var s=document.createElement('script');s.src='ideas24.js?v=20270102patti1';s.defer=true;document.head.appendChild(s);})();
 
 /* 30 professional ideas loader */
-(function(){if(window.__sdtPro30||window.__sdtPro30Loading)return;window.__sdtPro30Loading=1;var s=document.createElement('script');s.src='pro30.js?v=20270102pro30';s.defer=true;document.head.appendChild(s);})();
+(function(){if(window.__sdtPro30||window.__sdtPro30Loading)return;window.__sdtPro30Loading=1;var s=document.createElement('script');s.src='pro30.js?v=20270103strip1';s.defer=true;document.head.appendChild(s);})();

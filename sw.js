@@ -1,4 +1,4 @@
-const CACHE='shahid-digital-tools-v4-pro30';
+const CACHE='shahid-digital-tools-v5-strip1';
 const CORE=['./','./index.html','./offline.html','./manifest.webmanifest','./favicon.png','./pro30.js','./icons/app-icon-192-v2.png','./icons/app-icon-512-v2.png','./icons/app-maskable-512-v2.png','./icons/splash-logo-v2.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
