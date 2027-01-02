@@ -1,0 +1,33 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Request a Tool | Shahid Digital Tools</title>
+<meta name="description" content="Request a new free online tool. Tell us which tool you need.">
+<link rel="canonical" href="https://shahiddigitaltools.github.io/request-tool.html">
+<link rel="icon" type="image/png" href="favicon.png"><link rel="stylesheet" href="styles.css?v=20270101audit1">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b1f3a"></head><body>
+<header style="background:#0b1f3a;padding:16px"><div style="max-width:1100px;margin:auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+<a href="index.html" style="color:#fff;font-weight:900;font-size:22px;text-decoration:none">Shahid <span style="color:#ff7a00">Digital</span> Tools</a>
+<nav style="display:flex;flex-wrap:wrap;gap:14px"><a style="color:#fff" href="index.html">Home</a><a style="color:#fff" href="all-tools.html">All Tools</a><a style="color:#fff" href="guides.html">Guides</a><a style="color:#fff" href="student-pack.html">Student Pack</a><a style="color:#fff" href="teacher-pack.html">Teacher Pack</a><a style="color:#fff" href="office-pack.html">Office Pack</a><a style="color:#fff" href="request-tool.html">Request a Tool</a></nav></div></header>
+<main style="max-width:1100px;margin:auto;padding:20px 14px">
+<h1>Request a Tool</h1>
+<p>Konsa tool chahiye jo yahan nahi hai? Likhein, hum bana dein ge. Form dabane se aap ki email app khulegi — wahan se Send kar dein.</p>
+<form id="reqForm" style="max-width:560px">
+<p><label>Tool ka naam<br><input required id="reqName" style="width:100%;padding:12px" placeholder="e.g. Electricity Bill Calculator"></label></p>
+<p><label>Tool kya karega?<br><textarea required id="reqDesc" rows="4" style="width:100%;padding:12px" placeholder="Thora sa likhein tool ka kaam"></textarea></label></p>
+<p><label>Aap ka naam (optional)<br><input id="reqFrom" style="width:100%;padding:12px"></label></p>
+<button class="btn" type="submit">Email se Bhejein</button>
+<button class="btn" type="button" id="reqCopy">Copy Request</button>
+<p id="reqMsg"></p></form>
+<script>
+function reqText(){return "Tool Request: "+document.getElementById("reqName").value+"\n\n"+document.getElementById("reqDesc").value+"\n\nFrom: "+document.getElementById("reqFrom").value;}
+document.getElementById("reqForm").addEventListener("submit",function(e){e.preventDefault();
+location.href="mailto:faisalabad100rb@gmail.com?subject="+encodeURIComponent("Tool Request — Shahid Digital Tools")+"&body="+encodeURIComponent(reqText());});
+document.getElementById("reqCopy").addEventListener("click",function(){
+navigator.clipboard.writeText(reqText()).then(function(){document.getElementById("reqMsg").textContent="Copy ho gaya.";});});
+</script>
+</main>
+<footer><div class="foot"><div><h4>Shahid Digital Tools</h4><p>Free online tools for every day. No sign-up, files stay in your browser.</p></div>
+<div><h4>Explore</h4><a href="all-tools.html">All Tools</a><a href="guides.html">Guides</a><a href="offline-tools.html">Offline Tools</a><a href="request-tool.html">Request a Tool</a></div>
+<div><h4>Company</h4><a href="about.html">About Us</a><a href="contact.html">Contact</a><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Use</a></div></div>
+<div class="copy">© 2027 Shahid Digital Tools. All tools are free to use.</div></footer>
+<script src="site-features.js?v=20270102feat20"></script>
+</body></html>
