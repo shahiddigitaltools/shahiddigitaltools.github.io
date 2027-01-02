@@ -1,5 +1,5 @@
 /* Shahid Digital Tools — 24 web ideas: My Tools, Collections, draft auto-save,
-   Daily Quiz, streak/points, private/tested/instant badges, last updated,
+   streak/points, private/tested/instant badges, last updated,
    step images, Urdu matlab, trending bar, result image share, challenge,
    certificate, bottom nav, swipe categories, font size, data saver, join button */
 (function(){
@@ -28,9 +28,6 @@ var css=document.createElement('style');css.textContent=
 +'.sdt24-step span{font-size:13px;color:#475569}'
 +'@keyframes sdt24move{from{transform:translateX(0)}to{transform:translateX(-50%)}}'
 +'.sdt24-urdu{font-size:12px;color:#166534;font-weight:700;margin-top:2px}'
-+'.sdt24-quiz{max-width:1100px;margin:18px auto;padding:0 14px}'
-+'.sdt24-quizcard{background:linear-gradient(135deg,#14532d,#166534);color:#fff;border-radius:18px;padding:20px}'
-+'.sdt24-quizcard a{background:#ff7a00;color:#fff;padding:10px 18px;border-radius:999px;font-weight:800;text-decoration:none;display:inline-block;margin-top:10px}'
 +'.sdt24-bottomnav{display:none}'
 +'@media(max-width:760px){.sdt24-bottomnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:999;background:#0b1f3a;padding:8px 4px calc(8px + env(safe-area-inset-bottom))}'
 +'.sdt24-bottomnav a{flex:1;text-align:center;color:#fff;text-decoration:none;font-size:12px;font-weight:800}'
@@ -63,7 +60,6 @@ function addPoints(n){
 function toolbar(){
  var bar=document.createElement('div');bar.className='sdt24-bar';
  bar.innerHTML='<a class="sdt24-btn" href="my-tools.html">🧰 My Tools</a>'
- +'<a class="sdt24-btn" href="daily-quiz.html">🧠 Daily Quiz</a>'
  +'<button type="button" class="sdt24-btn" id="sdt24Font">A+ Bara Font</button>'
  +'<button type="button" class="sdt24-btn" id="sdt24Saver">📶 Data Saver</button>'
  +'<a class="sdt24-btn" href="urdu-guides.html">🇵🇰 Urdu Guides</a>';
@@ -130,17 +126,6 @@ function decorateUrdu(){
   d.textContent='('+urduMatlab(href,h.textContent.trim())+')';
   h.insertAdjacentElement('afterend',d);
  });
-}
-
-/* ---------- daily quiz teaser (home) — chalti hui trending patti user ke kehne par khatam ---------- */
-function homeExtras(){
- var cats=document.querySelector('.cats');if(!cats)return;
- var p=points();
- var sec=document.createElement('section');sec.className='sdt24-quiz';
- sec.innerHTML='<div class="sdt24-quizcard"><strong style="font-size:20px">🧠 Aaj ka Daily Quiz</strong>'
- +'<div>Roz 5 sawal, score aur certificate. Aap ke points: <b>'+(p.pts||0)+'</b> · Streak: <b>'+(p.streak||0)+' din</b></div>'
- +'<a href="daily-quiz.html">Quiz Khelein — Free</a></div>';
- cats.parentNode.insertBefore(sec,cats);
 }
 
 /* ---------- draft auto-save: continue jahan chhora tha ---------- */
@@ -260,7 +245,7 @@ function toolExtras(){
 
 function init(){
  toolbar();bottomNav();decorateUrdu();
- if(isHome)homeExtras();else{toolExtras();draftSave();}
+ if(!isHome){toolExtras();draftSave();}
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
