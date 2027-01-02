@@ -25,6 +25,13 @@ var css=document.createElement('style');css.textContent=
 +'.sdt-daycard{display:flex;gap:16px;align-items:center;background:linear-gradient(135deg,#0b1f3a,#14335e);color:#fff;border-radius:18px;padding:18px}'
 +'.sdt-daycard img{width:76px;height:76px;border-radius:16px;background:#fff}'
 +'.sdt-daycard a{background:#ff7a00;color:#fff;padding:10px 18px;border-radius:999px;font-weight:800;text-decoration:none;white-space:nowrap}'
++'.sdt-slider{position:relative;overflow:hidden;border-radius:18px;outline-offset:3px}'
++'.sdt-track{display:flex;transition:transform .55s ease;will-change:transform}'
++'.sdt-slide{min-width:100%;box-sizing:border-box}'
++'.sdt-slide .sdt-daycard{min-height:112px;box-sizing:border-box}'
++'.sdt-slide-text{flex:1;min-width:0}.sdt-slide-text strong{font-size:20px;line-height:1.2}.sdt-slide-text div{margin-top:3px;line-height:1.35}'
++'@media(max-width:560px){.sdt-slide .sdt-daycard{gap:10px;padding:14px;min-height:96px}.sdt-daycard img{width:58px;height:58px;border-radius:13px}.sdt-slide-text strong{font-size:16px}.sdt-slide-text div{font-size:13px}.sdt-daycard a{padding:9px 11px;font-size:13px}}'
++'@media(prefers-reduced-motion:reduce){.sdt-track{transition:none}}'
 +'.sdt-pop{display:flex;flex-wrap:wrap;gap:10px}'
 +'.sdt-pop a{background:#fff;border:1px solid #dbe3ef;border-radius:14px;padding:10px 14px;color:#0b1f3a;font-weight:700;text-decoration:none}'
 +'.sdt-pop a:hover{border-color:#ff7a00}'
@@ -139,6 +146,54 @@ function saveResult(name){
  alert('Result history mein save ho gaya. Homepage se "My History" mein dekhein.');
 }
 
+/* ---------- homepage featured tools slide ---------- */
+function toolSlider(sec){
+ var slider=sec.querySelector('.sdt-slider'),track=sec.querySelector('.sdt-track');
+ if(!slider||!track)return;
+ var slides=[].slice.call(track.children),dots=[].slice.call(sec.querySelectorAll('.sdt-slide-dot'));
+ var index=0,timer=null,startX=null;
+ var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ function show(next){
+  index=(next+slides.length)%slides.length;
+  track.style.transform='translateX(-'+(index*100)+'%)';
+  slides.forEach(function(slide,i){
+   var active=i===index,link=slide.querySelector('a');
+   slide.setAttribute('aria-hidden',active?'false':'true');
+   if(link)link.tabIndex=active?0:-1;
+  });
+  dots.forEach(function(dot,i){
+   dot.classList.toggle('active',i===index);
+   if(i===index)dot.setAttribute('aria-current','true');else dot.removeAttribute('aria-current');
+  });
+ }
+ function stop(){if(timer){clearInterval(timer);timer=null;}}
+ function start(){
+  stop();
+  if(reduce||slides.length<2)return;
+  timer=setInterval(function(){if(!document.hidden)show(index+1);},3500);
+ }
+ var prev=sec.querySelector('.sdt-slide-prev'),next=sec.querySelector('.sdt-slide-next');
+ if(prev)prev.addEventListener('click',function(){show(index-1);start();});
+ if(next)next.addEventListener('click',function(){show(index+1);start();});
+ dots.forEach(function(dot,i){dot.addEventListener('click',function(){show(i);start();});});
+ slider.addEventListener('pointerenter',stop);
+ slider.addEventListener('pointerleave',start);
+ slider.addEventListener('focusin',stop);
+ slider.addEventListener('focusout',start);
+ slider.addEventListener('keydown',function(e){
+  if(e.key==='ArrowLeft'){e.preventDefault();show(index-1);start();}
+  if(e.key==='ArrowRight'){e.preventDefault();show(index+1);start();}
+ });
+ slider.addEventListener('touchstart',function(e){startX=e.changedTouches[0].clientX;stop();},{passive:true});
+ slider.addEventListener('touchend',function(e){
+  if(startX===null)return;
+  var dx=e.changedTouches[0].clientX-startX;startX=null;
+  if(Math.abs(dx)>40)show(index+(dx<0?1:-1));
+  start();
+ },{passive:true});
+ show(0);start();
+}
+
 function init(){
  /* toolbar on every page */
  var bar=document.createElement('div');bar.className='sdt-toolsbar';
@@ -151,18 +206,33 @@ function init(){
  badges();applyUrdu();
 
  if(isHome){
-  /* Tool of the Day — date se deterministic, roz badalta hai */
+  /* Featured tools slide — pehli slide Password Strength Checker, phir useful tools */
   var cards=[].slice.call(document.querySelectorAll('.card'));
   if(cards.length){
-   var day=Math.floor(Date.now()/864e5);
-   var c=cards[day%cards.length];
-   var name=c.querySelector('h3').textContent,desc=c.querySelector('p').textContent,
-       href=c.querySelector('.btn').getAttribute('href'),img=c.querySelector('img');
+   var wanted=['password-strength-checker.html','merge-pdf.html','image-compressor.html',
+    'qr-code-generator.html','background-remover.html','video-splitter-reels.html',
+    'resume-builder.html','grammar-checker.html'];
+   var byHref={};
+   cards.forEach(function(card){
+    var btn=card.querySelector('.btn');
+    if(btn)byHref[btn.getAttribute('href')]=card;
+   });
+   var chosen=wanted.map(function(href){return byHref[href];}).filter(Boolean);
+   if(!chosen.length)chosen=[cards[Math.floor(Date.now()/864e5)%cards.length]];
    var sec=document.createElement('section');sec.className='sdt-day';
-   sec.innerHTML='<h2>⭐ Tool of the Day</h2><div class="sdt-daycard">'
-    +(img?'<img src="'+esc(img.getAttribute('src'))+'" alt="">':'')
-    +'<div style="flex:1"><strong style="font-size:20px">'+esc(name)+'</strong><div>'+esc(desc)+'</div></div>'
-    +'<a href="'+esc(href)+'">Use Free Tool</a></div>';
+   sec.innerHTML='<h2>⭐ Featured Tools</h2>'
+    +'<div class="sdt-slider" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Featured tools">'
+    +'<div class="sdt-track">'
+    +chosen.map(function(c,i){
+      var name=c.querySelector('h3').textContent,desc=c.querySelector('p').textContent,
+          href=c.querySelector('.btn').getAttribute('href'),img=c.querySelector('img');
+      return '<div class="sdt-slide" role="group" aria-roledescription="slide" aria-label="'+(i+1)+' of '+chosen.length+'">'
+       +'<div class="sdt-daycard">'
+       +(img?'<img src="'+esc(img.getAttribute('src'))+'" alt="">':'')
+       +'<div class="sdt-slide-text"><strong>'+esc(name)+'</strong><div>'+esc(desc)+'</div></div>'
+       +'<a href="'+esc(href)+'">Use Free Tool</a></div></div>';
+     }).join('')
+    +'</div></div>';
    /* Popular this week (is device par) */
    var pop=load('sdt_popular',{});
    if(pop.week===weekKey()&&pop.counts&&Object.keys(pop.counts).length){
@@ -172,6 +242,7 @@ function init(){
    }
    var cats=document.querySelector('.cats');
    if(cats)cats.parentNode.insertBefore(sec,cats);else main.appendChild(sec);
+   toolSlider(sec);
   }
   return;
  }
