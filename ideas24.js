@@ -26,9 +26,6 @@ var css=document.createElement('style');css.textContent=
 +'.sdt24-step{flex:1;min-width:150px;background:#fff;border:1px solid #dbe3ef;border-radius:16px;padding:16px;text-align:center}'
 +'.sdt24-step svg{width:64px;height:64px}.sdt24-step b{display:block;color:#0b1f3a;margin:8px 0 4px}'
 +'.sdt24-step span{font-size:13px;color:#475569}'
-+'.sdt24-trend{overflow:hidden;background:#0b1f3a;color:#fff;padding:9px 0;margin:14px 0;border-radius:12px}'
-+'.sdt24-trend div{display:inline-block;white-space:nowrap;animation:sdt24move 30s linear infinite;font-weight:700}'
-+'.sdt24-trend a{color:#ffb26b;text-decoration:none;margin:0 14px}'
 +'@keyframes sdt24move{from{transform:translateX(0)}to{transform:translateX(-50%)}}'
 +'.sdt24-urdu{font-size:12px;color:#166534;font-weight:700;margin-top:2px}'
 +'.sdt24-quiz{max-width:1100px;margin:18px auto;padding:0 14px}'
@@ -44,7 +41,6 @@ var css=document.createElement('style');css.textContent=
 +'html.sdt24-saver img{visibility:hidden}html.sdt24-saver *{animation:none!important;transition:none!important}'
 +'html.sdt-dark .sdt24-step{background:#12233d;border-color:#24405f}html.sdt-dark .sdt24-step b{color:#fff}'
 +'html.sdt-dark .sdt24-btn{background:#12233d;color:#fff;border-color:#ff7a00}'
-+'@media print{.sdt24-bottomnav,.sdt24-bar,.sdt24-trend{display:none!important}}';
 document.head.appendChild(css);
 
 /* ---------- font size + data saver (saved) ---------- */
@@ -136,24 +132,15 @@ function decorateUrdu(){
  });
 }
 
-/* ---------- trending searches bar + daily quiz teaser (home) ---------- */
+/* ---------- daily quiz teaser (home) — chalti hui trending patti user ke kehne par khatam ---------- */
 function homeExtras(){
  var cats=document.querySelector('.cats');if(!cats)return;
- var trend=[['PDF to Excel','pdf-to-excel.html'],['Image Compressor','image-compressor.html'],
-  ['QR Code','qr-code-generator.html'],['Resume Builder','resume-builder.html'],
-  ['Age Calculator','age-calculator.html'],['Video Reels','video-splitter-reels.html'],
-  ['Grammar Checker','grammar-checker.html'],['Zakat Calculator','zakat-calculator.html']];
- var strip=document.createElement('div');strip.className='sdt24-trend';
- var inner='🔥 Log yeh dhund rahe hain: '+trend.map(function(t){
-  return '<a href="'+t[1]+'">'+esc(t[0])+'</a>'}).join('•');
- strip.innerHTML='<div>'+inner+'&nbsp;&nbsp;•&nbsp;&nbsp;'+inner+'</div>';
- cats.parentNode.insertBefore(strip,cats);
  var p=points();
  var sec=document.createElement('section');sec.className='sdt24-quiz';
  sec.innerHTML='<div class="sdt24-quizcard"><strong style="font-size:20px">🧠 Aaj ka Daily Quiz</strong>'
  +'<div>Roz 5 sawal, score aur certificate. Aap ke points: <b>'+(p.pts||0)+'</b> · Streak: <b>'+(p.streak||0)+' din</b></div>'
  +'<a href="daily-quiz.html">Quiz Khelein — Free</a></div>';
- strip.insertAdjacentElement('afterend',sec);
+ cats.parentNode.insertBefore(sec,cats);
 }
 
 /* ---------- draft auto-save: continue jahan chhora tha ---------- */

@@ -1616,4 +1616,4 @@ if(typeof document!=='undefined'){
 }
 
 /* SDT features loader */
-(function(){if(window.__sdtFeatures||window.__sdtLoading)return;window.__sdtLoading=1;var s=document.createElement('script');s.src='features.js?v=20270102famousslide1';s.defer=true;document.head.appendChild(s);})();
+(function(){if(window.__sdtFeatures||window.__sdtLoading)return;window.__sdtLoading=1;var s=document.createElement('script');s.src='features.js?v=20270102patti1';s.defer=true;document.head.appendChild(s);})();
