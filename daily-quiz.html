@@ -1,0 +1,119 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Quiz | Shahid Digital Tools</title>
+<meta name="description" content="Roz ke 5 sawal, points, streak aur naam wala certificate — free daily quiz.">
+<link rel="canonical" href="https://shahiddigitaltools.github.io/daily-quiz.html">
+<link rel="icon" type="image/png" href="favicon.png"><link rel="stylesheet" href="styles.css?v=20270101audit1">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b1f3a">
+<style>.wrap{max-width:1100px;margin:auto;padding:20px 14px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.mini{background:#fff;border:1px solid #dbe3ef;border-radius:16px;padding:16px;text-decoration:none;color:#0b1f3a;display:block}
+.mini img{width:52px;height:52px;border-radius:12px}.mini b{display:block;margin:8px 0 4px}
+.btn{background:#ff7a00;color:#fff;border:0;border-radius:999px;padding:11px 20px;font-weight:800;cursor:pointer;text-decoration:none;display:inline-block;margin:6px 6px 6px 0}
+.btn2{background:#0b1f3a}.card2{background:#fff;border:1px solid #dbe3ef;border-radius:18px;padding:20px;margin:16px 0}
+input,select{padding:11px;border:2px solid #cbd5e1;border-radius:12px;font-size:16px;max-width:100%}
+.opt{display:block;width:100%;text-align:left;background:#f1f5f9;border:2px solid #cbd5e1;border-radius:12px;padding:13px;margin:8px 0;font-weight:700;cursor:pointer}
+.opt.right{background:#dcfce7;border-color:#16a34a}.opt.wrong{background:#fee2e2;border-color:#dc2626}
+table{border-collapse:collapse;width:100%;background:#fff}th,td{border:1px solid #dbe3ef;padding:11px;text-align:left}th{background:#0b1f3a;color:#fff}
+</style></head><body>
+<header style="background:#0b1f3a;padding:16px"><div style="max-width:1100px;margin:auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+<a href="index.html" style="color:#fff;font-weight:900;font-size:22px;text-decoration:none">Shahid <span style="color:#ff7a00">Digital</span> Tools</a>
+<nav style="display:flex;flex-wrap:wrap;gap:14px"><a style="color:#fff" href="index.html">Home</a><a style="color:#fff" href="all-tools.html">All Tools</a><a style="color:#fff" href="my-tools.html">My Tools</a><a style="color:#fff" href="daily-quiz.html">Daily Quiz</a><a style="color:#fff" href="urdu-guides.html">Urdu Guides</a><a style="color:#fff" href="guides.html">Guides</a><a style="color:#fff" href="request-tool.html">Request a Tool</a></nav></div></header>
+<main class="wrap"><h1>🧠 Daily Quiz — Roz ke 5 Sawal</h1>
+<p>Har roz naye 5 sawal. Har sahi jawab par 10 points. 3 ya zyada sahi hon to naam wala certificate download karein aur dost ko challenge bhejein.</p>
+<div class="card2"><p id="scoreLine"></p><div id="quiz"></div><div id="end"></div></div>
+<script>
+var BANK=[
+["Pakistan ka darul hukumat konsa hai?",["Karachi","Islamabad","Lahore","Peshawar"],1],
+["12 x 8 kitna hota hai?",["84","96","108","88"],1],
+["Pani ka chemical formula kya hai?",["CO2","O2","H2O","NaCl"],2],
+["English mein 'kitab' ko kya kehte hain?",["Book","Pen","Table","Door"],0],
+["Ek saal mein kitne mahine hote hain?",["10","11","12","13"],2],
+["Suraj kis simt se nikalta hai?",["Maghrib","Shumal","Junub","Mashriq"],3],
+["50 ka 20% kitna hai?",["5","10","15","20"],1],
+["Computer ka dimagh kisay kehte hain?",["Monitor","CPU","Keyboard","Mouse"],1],
+["Urdu ke mashhoor shair kon hain?",["Allama Iqbal","Shakespeare","Newton","Einstein"],0],
+["Ek ghante mein kitne minute hote hain?",["30","45","60","90"],2],
+["Sab se bara samandar konsa hai?",["Atlantic","Indian","Arctic","Pacific"],3],
+["7 + 8 x 2 = ?",["30","23","15","17"],1],
+["'Fast' ka opposite kya hai?",["Quick","Slow","Rapid","Swift"],1],
+["Insan ke jism mein kitni haddiyan hoti hain (adult)?",["106","206","306","406"],1],
+["Pakistan kab azad hua?",["1945","1946","1947","1948"],2],
+["Square ke kitne side hote hain?",["3","4","5","6"],1],
+["Bijli ki unit kya hai?",["Volt","Watt","Ampere","Ohm"],1],
+["'She ___ to school daily.' sahi lafz?",["go","goes","going","gone"],1],
+["Chand par pehla qadam kis ne rakha?",["Yuri Gagarin","Neil Armstrong","Buzz Aldrin","Michael Collins"],1],
+["1000 gram mein kitne kilogram?",["1","10","100","0.1"],0],
+["Duniya ka sab se uncha pahar?",["K2","Mount Everest","Nanga Parbat","Kilimanjaro"],1],
+["15 ka square kitna hai?",["125","200","225","250"],2],
+["Internet par website ke address ko kya kehte hain?",["URL","USB","CPU","RAM"],0],
+["Phal kis vitamin se bharpur hota hai aam tor par?",["Vitamin C","Vitamin D","Vitamin B12","Vitamin K"],0],
+["Triangle ke angles ka majmua?",["90","180","270","360"],1],
+["Pakistan ka qaumi khel konsa hai?",["Cricket","Hockey","Football","Squash"],1],
+["'Happy' ka synonym kya hai?",["Sad","Joyful","Angry","Tired"],1],
+["Ek litre mein kitne millilitre?",["100","500","1000","10000"],2],
+["Zameen suraj ke gird ek chakkar kitne din mein pura karti hai?",["30","180","365","730"],2],
+["9 x 9 = ?",["72","81","99","90"],1]];
+function load(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+var day=Math.floor(Date.now()/864e5);
+var qs=[];for(var i=0;i<5;i++)qs.push(BANK[(day*5+i*7)%BANK.length]);
+var idx=0,score=0,answered=false;
+var p=load('sdt24_points',{pts:0,streak:0});
+document.getElementById('scoreLine').innerHTML='Aap ke points: <b>'+(p.pts||0)+'</b> · Streak: <b>'+(p.streak||0)+' din</b>';
+function addPoints(n){var p=load('sdt24_points',{pts:0,streak:0,days:{}});var d=new Date();
+ var t=d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();p.days=p.days||{};
+ if(!p.days[t]){p.days[t]=1;var y=new Date(Date.now()-864e5);
+  var yk=y.getFullYear()+'-'+(y.getMonth()+1)+'-'+y.getDate();
+  p.streak=p.days[yk]?(p.streak||0)+1:1;}
+ p.pts=(p.pts||0)+n;save('sdt24_points',p);return p;}
+function show(){
+ answered=false;var q=qs[idx];
+ document.getElementById('quiz').innerHTML='<h2>Sawal '+(idx+1)+' / 5</h2><p style="font-size:19px"><b>'+q[0]+'</b></p>'
+ +q[1].map(function(o,i){return '<button type="button" class="opt" onclick="ans('+i+',this)">'+o+'</button>'}).join('');
+}
+window.ans=function(i,btn){if(answered)return;answered=true;var q=qs[idx];
+ var opts=document.querySelectorAll('.opt');
+ opts[q[2]].classList.add('right');
+ if(i===q[2]){score++;addPoints(10);}else btn.classList.add('wrong');
+ setTimeout(function(){idx++;if(idx<5)show();else finish();},1100);};
+function finish(){addPoints(0);
+ document.getElementById('quiz').innerHTML='<h2>Quiz khatam! Score: '+score+' / 5</h2>';
+ var p=load('sdt24_points',{pts:0,streak:0});
+ var html='<p>Points ab: <b>'+(p.pts||0)+'</b> · Streak: <b>'+(p.streak||0)+' din</b></p>'
+ +'<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text='
+ +encodeURIComponent('Main ne Shahid Digital Tools Daily Quiz mein '+score+'/5 score kiya. Tum bhi try karo: https://shahiddigitaltools.github.io/daily-quiz.html')
+ +'">🏆 Challenge dost ko bhejo</a>';
+ if(score>=3){
+  html+='<div class="card2"><h3>🎓 Certificate</h3><p>Apna naam likhein aur certificate download karein.</p>'
+  +'<input id="certName" placeholder="Aap ka naam" size="28"> '
+  +'<button class="btn" type="button" onclick="cert()">Certificate Download</button></div>';
+ }
+ document.getElementById('end').innerHTML=html;
+}
+window.cert=function(){
+ var name=document.getElementById('certName').value.trim()||'Student';
+ var c=document.createElement('canvas');c.width=1400;c.height=1000;var x=c.getContext('2d');
+ x.fillStyle='#fffdf5';x.fillRect(0,0,1400,1000);
+ x.strokeStyle='#0b1f3a';x.lineWidth=14;x.strokeRect(30,30,1340,940);
+ x.strokeStyle='#ff7a00';x.lineWidth=4;x.strokeRect(58,58,1284,884);
+ x.textAlign='center';x.fillStyle='#0b1f3a';x.font='900 72px Georgia';
+ x.fillText('Certificate of Achievement',700,220);
+ x.font='400 38px Georgia';x.fillStyle='#475569';
+ x.fillText('This certificate is proudly presented to',700,330);
+ x.fillStyle='#ff7a00';x.font='900 84px Georgia';x.fillText(name.slice(0,30),700,460);
+ x.fillStyle='#334155';x.font='400 40px Georgia';
+ x.fillText('for scoring '+score+' / 5 in the Daily Quiz',700,580);
+ x.fillText(new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}),700,660);
+ x.fillStyle='#0b1f3a';x.font='800 42px Arial';
+ x.fillText('Shahid Digital Tools',700,820);
+ x.font='400 32px Arial';x.fillStyle='#64748b';
+ x.fillText('shahiddigitaltools.github.io',700,875);
+ var a=document.createElement('a');a.href=c.toDataURL('image/png');
+ a.download='daily-quiz-certificate.png';a.click();};
+show();
+</script></main>
+<footer><div class="foot"><div><h4>Shahid Digital Tools</h4><p>Free online tools for every day. No sign-up, files stay in your browser.</p></div>
+<div><h4>Explore</h4><a href="all-tools.html">All Tools</a><a href="my-tools.html">My Tools</a><a href="daily-quiz.html">Daily Quiz</a><a href="urdu-guides.html">Urdu Guides</a><a href="changelog.html">What's New</a></div>
+<div><h4>Company</h4><a href="about.html">About Us</a><a href="contact.html">Contact</a><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Use</a></div></div>
+<div class="copy">© 2027 Shahid Digital Tools. All tools are free to use.</div></footer>
+<script src="features.js?v=20270102ideas24"></script>
+</body></html>

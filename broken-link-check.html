@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Broken Link Check | Shahid Digital Tools</title>
+<meta name="description" content="Website ke saare links check karein — konsa page toota hai, report yahan milegi.">
+<link rel="canonical" href="https://shahiddigitaltools.github.io/broken-link-check.html">
+<meta property="og:title" content="Broken Link Check — Shahid Digital Tools"><meta property="og:description" content="Website ke saare links check karein — konsa page toota hai, report yahan milegi.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://shahiddigitaltools.github.io/broken-link-check.html">
+<meta property="og:image" content="https://shahiddigitaltools.github.io/og-share.png">
+<link rel="icon" type="image/png" href="favicon.png"><link rel="stylesheet" href="styles.css?v=20270101audit1">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0b1f3a">
+<style>.wrap{max-width:1100px;margin:auto;padding:20px 14px}.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.mini{background:#fff;border:1px solid #dbe3ef;border-radius:16px;padding:16px;text-decoration:none;color:#0b1f3a;display:block}
+.mini img{width:52px;height:52px;border-radius:12px}.mini b{display:block;margin:8px 0 4px}
+.btn{background:#ff7a00;color:#fff;border:0;border-radius:999px;padding:11px 20px;font-weight:800;cursor:pointer;text-decoration:none;display:inline-block;margin:6px 6px 6px 0}
+.btn2{background:#0b1f3a}.card2{background:#fff;border:1px solid #dbe3ef;border-radius:18px;padding:20px;margin:16px 0}
+input,select,textarea{padding:11px;border:2px solid #cbd5e1;border-radius:12px;font-size:16px;max-width:100%;width:100%;box-sizing:border-box}
+details{background:#fff;border:1px solid #dbe3ef;border-radius:14px;padding:14px 16px;margin:10px 0}
+summary{font-weight:800;cursor:pointer;color:#0b1f3a}
+table{border-collapse:collapse;width:100%;background:#fff}th,td{border:1px solid #dbe3ef;padding:11px;text-align:left}th{background:#0b1f3a;color:#fff}
+.vote{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid #dbe3ef;border-radius:14px;padding:13px 16px;margin:9px 0}
+</style></head><body>
+<header style="background:#0b1f3a;padding:16px"><div style="max-width:1100px;margin:auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+<a href="index.html" style="color:#fff;font-weight:900;font-size:22px;text-decoration:none">Shahid <span style="color:#ff7a00">Digital</span> Tools</a>
+<nav style="display:flex;flex-wrap:wrap;gap:14px"><a style="color:#fff" href="index.html">Home</a><a style="color:#fff" href="all-tools.html">All Tools</a><a style="color:#fff" href="my-tools.html">My Tools</a><a style="color:#fff" href="help-center.html">Help</a><a style="color:#fff" href="pakistan-tools.html">Pakistan Tools</a><a style="color:#fff" href="seasonal-tools.html">Seasonal</a><a style="color:#fff" href="roadmap.html">Roadmap</a></nav>
+</div></header>
+<main class="wrap">
+<h1>🔗 Broken Link Check</h1>
+<div class="card2"><p>Sitemap ke saare pages ek ek karke check honge. Kuch minute lag sakte hain, page band na karein.</p>
+<button class="btn" id="runCheck">Check Shuru Karein</button>
+<p id="checkStatus">Tayyar hai.</p>
+<div id="checkResult"></div></div>
+<script>
+document.getElementById('runCheck').onclick=function(){
+ var st=document.getElementById('checkStatus'),res=document.getElementById('checkResult');
+ res.innerHTML='';st.textContent='Sitemap parh raha hoon...';
+ fetch('sitemap.xml').then(function(r){return r.text()}).then(function(xml){
+  var urls=[].slice.call(new DOMParser().parseFromString(xml,'text/xml').querySelectorAll('loc'))
+   .map(function(n){return n.textContent.trim()});
+  var bad=[],done=0,i=0;
+  function next(){
+   if(i>=urls.length){
+    st.textContent='Check mukammal: '+urls.length+' pages, '+bad.length+' toote hue.';
+    res.innerHTML=bad.length?'<h3>Toote links:</h3><ul>'+bad.map(function(u){
+      return '<li>'+u+'</li>'}).join('')+'</ul>'
+     :'<p>✅ Koi toota link nahi mila.</p>';
+    try{localStorage.setItem('sdt30_linkcheck',JSON.stringify(
+      {at:new Date().toISOString(),total:urls.length,bad:bad}))}catch(e){}
+    return;}
+   var batch=urls.slice(i,i+8);i+=8;
+   Promise.all(batch.map(function(u){
+    return fetch(u,{method:'HEAD'}).then(function(r){
+     if(!r.ok)bad.push(u+' ('+r.status+')');})
+    .catch(function(){bad.push(u+' (network error)')});
+   })).then(function(){done+=batch.length;
+    st.textContent='Check ho raha hai: '+done+' / '+urls.length;next();});
+  }
+  next();
+ }).catch(function(){st.textContent='Sitemap nahi parha gaya — internet check karein.';});
+};
+</script></main>
+<footer><div class="foot"><div><h4>Shahid Digital Tools</h4><p>Free online tools for every day. No sign-up, files stay in your browser.</p></div>
+<div><h4>Explore</h4><a href="all-tools.html">All Tools</a><a href="my-tools.html">My Tools</a><a href="daily-quiz.html">Daily Quiz</a><a href="urdu-guides.html">Urdu Guides</a><a href="changelog.html">What's New</a></div>
+<div><h4>Company</h4><a href="about.html">About Us</a><a href="contact.html">Contact</a><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Use</a><a href="help-center.html">Help Center</a><a href="trust-center.html">Trust Center</a></div></div>
+<div class="copy">© 2027 Shahid Digital Tools. All tools are free to use.</div></footer>
+<script src="features.js?v=20270102pro30"></script>
+</body></html>
