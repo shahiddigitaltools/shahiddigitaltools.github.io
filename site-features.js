@@ -32,16 +32,13 @@ var css=document.createElement('style');css.textContent=
 +'.sdt-slide-text{flex:1;min-width:0}.sdt-slide-text strong{font-size:20px;line-height:1.2}.sdt-slide-text div{margin-top:3px;line-height:1.35}'
 +'@media(max-width:560px){.sdt-slide .sdt-daycard{gap:10px;padding:14px;min-height:96px}.sdt-daycard img{width:58px;height:58px;border-radius:13px}.sdt-slide-text strong{font-size:16px}.sdt-slide-text div{font-size:13px}.sdt-daycard a{padding:9px 11px;font-size:13px}}'
 +'@media(prefers-reduced-motion:reduce){.sdt-track{transition:none}}'
-+'.sdt-pop{display:flex;flex-wrap:wrap;gap:10px}'
-+'.sdt-pop a{background:#fff;border:1px solid #dbe3ef;border-radius:14px;padding:10px 14px;color:#0b1f3a;font-weight:700;text-decoration:none}'
-+'.sdt-pop a:hover{border-color:#ff7a00}'
 +'.sdt-faq{max-width:900px;margin:26px auto;padding:0 14px}.sdt-faq h2{color:#0b1f3a}'
 +'.sdt-faq details{background:#fff;border:1px solid #dbe3ef;border-radius:12px;padding:12px 16px;margin:8px 0}'
 +'.sdt-faq summary{font-weight:800;color:#0b1f3a;cursor:pointer}'
 +'.sdt-qrbox{background:#fff;border:2px solid #0b1f3a;border-radius:14px;padding:14px;display:inline-block;margin:8px 0;text-align:center}'
 +'.sdt-note{font-size:13px;color:#555}'
 +'html.sdt-dark body{background:#0a1424!important;color:#e5edf7!important}'
-+'html.sdt-dark .card,html.sdt-dark .sdt-pop a,html.sdt-dark .sdt-faq details{background:#12233d!important;color:#e5edf7!important;border-color:#24405f!important}'
++'html.sdt-dark .card,html.sdt-dark .sdt-faq details{background:#12233d!important;color:#e5edf7!important;border-color:#24405f!important}'
 +'html.sdt-dark h1,html.sdt-dark h2,html.sdt-dark h3,html.sdt-dark .sdt-day h2,html.sdt-dark .sdt-faq h2,html.sdt-dark .sdt-faq summary{color:#fff!important}'
 +'html.sdt-dark input,html.sdt-dark textarea,html.sdt-dark select{background:#0f1e35!important;color:#fff!important;border-color:#355273!important}'
 +'html.sdt-dark .sdt-ebtn{background:#12233d;color:#fff;border-color:#ff7a00}'
@@ -120,16 +117,6 @@ function badges(){
    +(file?'<span class="sdt-badge file">📁 File upload</span>':'');
   if(btn)card.insertBefore(host,btn);else card.appendChild(host);
  });
-}
-
-/* ---------- popular this week (this device's own visits — honest label) ---------- */
-function weekKey(){var d=new Date();var jan=new Date(d.getFullYear(),0,1);
- return d.getFullYear()+'-w'+Math.ceil(((d-jan)/864e5+jan.getDay()+1)/7);}
-function countVisit(name){
- var all=load('sdt_popular',{});var wk=weekKey();
- if(all.week!==wk)all={week:wk,counts:{}};
- all.counts[page]={name:name,n:((all.counts[page]||{}).n||0)+1};
- save('sdt_popular',all);
 }
 
 /* ---------- result history ---------- */
@@ -253,13 +240,6 @@ function init(){
        +'<a href="'+esc(href)+'">Use Free Tool</a></div></div>';
      }).join('')
     +'</div></div>';
-   /* Popular this week (is device par) */
-   var pop=load('sdt_popular',{});
-   if(pop.week===weekKey()&&pop.counts&&Object.keys(pop.counts).length){
-    var top=Object.keys(pop.counts).sort(function(a,b){return pop.counts[b].n-pop.counts[a].n}).slice(0,8);
-    sec.innerHTML+='<h2>🔥 Popular This Week (your device)</h2><div class="sdt-pop">'
-     +top.map(function(k){return '<a href="'+esc(k)+'">'+esc(pop.counts[k].name)+' · '+pop.counts[k].n+'×</a>'}).join('')+'</div>';
-   }
    var cats=document.querySelector('.cats');
    if(cats)cats.parentNode.insertBefore(sec,cats);else main.appendChild(sec);
    toolSlider(sec);
@@ -270,7 +250,6 @@ function init(){
  /* ---------- tool pages ---------- */
  var h1=document.querySelector('h1');if(!h1)return;
  var toolName=h1.textContent.replace(/NEW\s*$/,'').trim();
- countVisit(toolName);
  var url='https://shahiddigitaltools.github.io/'+page;
  var extra=document.createElement('div');extra.className='sdt-extra';
  extra.innerHTML=
