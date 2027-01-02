@@ -206,12 +206,32 @@ function init(){
  badges();applyUrdu();
 
  if(isHome){
-  /* Featured tools slide — pehli slide Password Strength Checker, phir useful tools */
+  /* Famous tools slide — sab mashhoor/useful tools, pehli slide Password Strength Checker */
   var cards=[].slice.call(document.querySelectorAll('.card'));
   if(cards.length){
-   var wanted=['password-strength-checker.html','merge-pdf.html','image-compressor.html',
-    'qr-code-generator.html','background-remover.html','video-splitter-reels.html',
-    'resume-builder.html','grammar-checker.html'];
+   var wanted=['password-strength-checker.html',
+    /* PDF famous */
+    'merge-pdf.html','split-pdf.html','compress-pdf.html','pdf-to-text.html','pdf-to-excel.html',
+    'excel-to-pdf.html','pdf-to-jpg.html','image-to-pdf.html','word-to-pdf.html','sign-pdf.html',
+    'ocr-image-to-text.html','unlock-pdf.html','rotate-pdf.html','delete-pdf-pages.html','pdf-translator.html',
+    /* Image famous */
+    'image-compressor.html','background-remover.html','passport-photo-maker.html','image-cropper.html',
+    'jpg-to-png-converter.html','webp-converter.html','image-to-kb.html','image-upscaler.html',
+    'logo-maker.html','thumbnail-maker.html','photo-editor-filters.html',
+    /* Video / audio famous */
+    'video-splitter-reels.html','video-to-reel-clip-maker.html','video-dubbing-tool.html','video-studio-look.html',
+    'mp4-compressor.html','video-to-mp3.html','video-trimmer.html','gif-maker.html','voice-recorder.html',
+    'text-to-speech.html','speech-to-text.html',
+    /* Text / social / office famous */
+    'grammar-checker.html','word-counter.html','text-case-converter.html','hashtag-generator.html',
+    'caption-generator.html','qr-code-generator.html','qr-scanner.html','password-generator.html',
+    'resume-builder.html','invoice-generator.html','typing-speed-test.html',
+    /* Calculator / Pakistan famous */
+    'calculator.html','age-calculator.html','bmi-calculator.html','percentage-calculator.html',
+    'currency-converter.html','zakat-calculator.html','salary-calculator.html','emi-loan-calculator.html',
+    'unit-converter.html','date-calculator.html','prayer-times.html','qibla-direction.html',
+    'urdu-keyboard.html','english-urdu-translator.html','electricity-bill-calculator.html',
+    'income-tax-calculator-pakistan.html','json-formatter.html','website-seo-checker.html','color-picker.html'];
    var byHref={};
    cards.forEach(function(card){
     var btn=card.querySelector('.btn');
@@ -220,15 +240,15 @@ function init(){
    var chosen=wanted.map(function(href){return byHref[href];}).filter(Boolean);
    if(!chosen.length)chosen=[cards[Math.floor(Date.now()/864e5)%cards.length]];
    var sec=document.createElement('section');sec.className='sdt-day';
-   sec.innerHTML='<h2>⭐ Featured Tools</h2>'
-    +'<div class="sdt-slider" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Featured tools">'
+   sec.innerHTML='<h2>⭐ Famous Tools ('+chosen.length+')</h2>'
+    +'<div class="sdt-slider" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Famous tools">'
     +'<div class="sdt-track">'
     +chosen.map(function(c,i){
       var name=c.querySelector('h3').textContent,desc=c.querySelector('p').textContent,
           href=c.querySelector('.btn').getAttribute('href'),img=c.querySelector('img');
       return '<div class="sdt-slide" role="group" aria-roledescription="slide" aria-label="'+(i+1)+' of '+chosen.length+'">'
        +'<div class="sdt-daycard">'
-       +(img?'<img src="'+esc(img.getAttribute('src'))+'" alt="">':'')
+       +(img?'<img loading="lazy" decoding="async" src="'+esc(img.getAttribute('src'))+'" alt="">':'')
        +'<div class="sdt-slide-text"><strong>'+esc(name)+'</strong><div>'+esc(desc)+'</div></div>'
        +'<a href="'+esc(href)+'">Use Free Tool</a></div></div>';
      }).join('')
